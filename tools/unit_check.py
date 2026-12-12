@@ -43,14 +43,21 @@ def options(source, segment, profile, extra, symbols):
             raise FormatError('cannot infer one assigned profile from definitions, specify --profile')
         profile = found.pop()
     flags = profiles.profile_flags(profile, segment)
-    if extra and extra not in flags:
-        if any(f.startswith('/Ob') for f in flags):
+    for option in (extra if isinstance(extra, list) else [extra]):
+        if not option or option in flags:
+            continue
+        if option == '/Oz':
+            opt, = [f for f in flags if f.startswith('/O') and not f.startswith('/Ob')]
+            if 'z' not in opt:
+                flags[flags.index(opt)] = opt + 'z'
+            continue
+        if option.startswith('/Ob') and any(f.startswith('/Ob') for f in flags):
             raise FormatError('profile already specifies an inline level')
-        flags.append(extra)
+        flags.append(option)
     return profile, flags
 
 
-def emulate(source, flags):
+def emulate(source, flags, logs=None):
     # Compatibility with the pre-inline catalogue. Only this process's C1
     # command changes, and only for the duration of this single compile.
     inline = [f for f in flags if f.startswith('/Ob')]
@@ -72,10 +79,18 @@ def emulate(source, flags):
         raise FormatError(f'compiler failed {result.rc} {result.messages}')
     if result.messages.strip():
         print(result.messages.rstrip(), file=sys.stderr)
+    if logs is not None:
+        logs['c2_emu'] = result.messages
     return result.obj
 
 
-def authentic(source, flags, out):
+# C2 restarts GetMyDis successfully. Match only the measured diagnostic,
+# including its compiler location. Never ignore other internal errors.
+RESTART = re.compile(r"(?m)^input\.c\(\d+\) : warning C4713: GetMyDis: INTERNAL COMPILER ERROR; restarting\r?\n"
+                     r"[ \t]+\(compiler file '@\(#\)reg86\.c:1\.26', line 1022\)\r?$")
+
+
+def authentic(source, flags, out, logs=None):
     """Private one-shot pilot runner. compiler.compile_source uses shared scratch."""
     if not all(re.fullmatch(r'/[A-Za-z0-9_]+', flag) for flag in flags):
         raise FormatError('unsafe compiler option')
@@ -118,8 +133,12 @@ def authentic(source, flags, out):
                     process.kill()
         log = (work / 'JOB.LOG').read_text(encoding='latin1') if (work / 'JOB.LOG').exists() else ''
         if (fail.exists() or not done.exists() or done.read_bytes().strip() != b'ok'
-                or not log or re.search('error|ignor', log, re.I)):
+                or not log or re.search('error|ignor', RESTART.sub('', log, count=1), re.I)):
             raise FormatError('DOSBox compile failed or incomplete: ' + log)
+        if logs is not None:
+            logs['dosbox'] = log
+            if RESTART.findall(log) != RESTART.findall(logs.get('c2_emu', '').replace('\r\n', '\n')):
+                raise FormatError('C4713 restart differs between compiler and emulation')
         return (work / 'OUTPUT.OBJ').read_bytes()
 
 
@@ -218,7 +237,7 @@ def main(argv=None):
     parser.add_argument('source', type=Path)
     parser.add_argument('--segment', required=True)
     parser.add_argument('--profile', help='default inferred from definitions in the requested segment')
-    parser.add_argument('--extra', choices=['/Ob1', '/Ob2'])
+    parser.add_argument('--extra', action='append', choices=['/Ob1', '/Ob2', '/Oz', '/GA'])
     parser.add_argument('--out', type=Path, help='keep object and report in a fresh subdirectory')
     parser.add_argument('--real', action='store_true', help='also require identical output from DOSBox')
     args = parser.parse_args(argv)
@@ -226,19 +245,20 @@ def main(argv=None):
     symbols = mapsym.parse(fixture('SIMANTW.SYM'))
     profile, flags = options(source, args.segment, args.profile, args.extra, symbols)
     compiler.verify_lock(read_json(ROOT / 'layout/toolchain.json'))
-    obj = emulate(source, flags)
+    logs = {}
+    obj = emulate(source, flags, logs)
     out = None
     if args.out:
         args.out.mkdir(parents=True, exist_ok=True)
         out = Path(tempfile.mkdtemp(prefix='unit-', dir=args.out.resolve()))
         print('Output', out)
     if args.real:
-        real = authentic(source, flags, out)
+        real = authentic(source, flags, out, logs)
         if obj != real:
             raise FormatError(f'objects differ: emulated {sha256(obj)}, DOSBox {sha256(real)}')
     result = report(omf.parse(obj), symbols, args.segment)
     result.update(profile=profile, flags=flags, real=args.real, object_sha256=sha256(obj),
-                  source_sha256=sha256(source))
+                  source_sha256=sha256(source), logs=logs)
     if out:
         (out / 'OUTPUT.OBJ').write_bytes(obj)
         write_json(out / 'results.json', result)

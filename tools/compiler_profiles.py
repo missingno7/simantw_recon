@@ -37,7 +37,15 @@ def profile_flags(name, segment, cat=None):
         level = profile['inline_level']
         if type(level) is not int or level not in (1, 2):
             raise FormatError('invalid inline level for ' + name)
-        flags.append('/Ob%d' % level)
+        if name == 'unit':
+            # The measured full_ga command puts /Ob2 before /GA and /NT.
+            if flags != ['/AL', '/G2', '/Gs', '/Oegilwz', '/GA', '/NT' + segment] or level != 2:
+                raise FormatError('unit must reproduce the explicit i-flags full_ga command')
+            flags.insert(-2, '/Ob2')
+        else:
+            flags.append('/Ob%d' % level)
+    elif name == 'unit':
+        raise FormatError('unit requires inline level 2')
     return flags
 
 
@@ -104,6 +112,51 @@ def flags_for(symbol, segment):
     return profile_flags(resolve(symbol)['name'], segment)
 
 
+def unit_context(first, through=None):
+    """Resolve an inclusive run of complete components, independently bounded by MAPSYM."""
+    import mapsym
+    by_id = {comp['id']: comp for comp in components().values()}
+    through = through or first
+    ids = list(by_id)
+    if first not in by_id or through not in by_id or ids.index(first) > ids.index(through):
+        raise FormatError('unknown or reversed whole-unit range')
+    selected = ids[ids.index(first):ids.index(through) + 1]
+    segment = by_id[first]['segment']
+    if any(by_id[key]['segment'] != segment for key in selected):
+        raise FormatError('whole unit crosses code groups')
+    publics = [name for key in selected for name in by_id[key]['publics']]
+    group, = [s for s in mapsym.parse(fixture('SIMANTW.SYM'))['segments'] if s['name'] == segment]
+    original = [row['name'] for row in group['symbols']]
+    start = original.index(publics[0])
+    if len(set(publics)) != len(publics) or original[start:start + len(publics)] != publics:
+        raise FormatError('whole unit must be contiguous in MAPSYM order')
+    cid = first if first == through else first + '-' + through.split(':')[-1]
+    return dict(id=cid, components=selected, segment=segment, publics=publics)
+
+
+def _check_unit_trial(cat, assignment, context, record):
+    """A global profile may tie an older command, but never hide a failed check."""
+    previous = assignment['previous_profiles']
+    parts = context['components']
+    scope = unit_context(parts[0], parts[-1])
+    if (scope['id'] != assignment['context'] or record['component'] != scope['id']
+            or parts != scope['components'] or set(previous) != set(parts)
+            or context['segment'] != scope['segment'] or context['publics'] != scope['publics']
+            or record['previous_profiles'] != previous or 'unit' in previous.values()
+            or set(record['settings']) != {'unit', *previous.values()}):
+        raise FormatError('whole-unit trial scope or previous profiles disagree')
+    for name, result in record['settings'].items():
+        good = result['result'] in GOOD
+        outcome = 'winner' if name == 'unit' else ('neutral' if good else 'rejected')
+        if (result['flags'] != profile_flags(name, context['segment'], cat)
+                or not re.fullmatch('[a-f0-9]{64}', result['dosbox_sha256'])
+                or result['dosbox_sha256'] != result['c2_emu_sha256'] or result['outcome'] != outcome
+                or (not good and (name == 'unit' or result['result'] != 'RULED_OUT_MEMBER'))
+                or (good and result['issues'])
+                or any(f['settings'][name]['exact'] is not good for f in record['functions'])):
+            raise FormatError('invalid whole-unit result for ' + name)
+
+
 def _check_inline_trial(cat, assignment):
     """Inline assignments need a complete pilot, not an isolated body probe."""
     profile = assignment['profile']
@@ -111,10 +164,15 @@ def _check_inline_trial(cat, assignment):
     if not context or assignment.get('symbols') or assignment.get('strength') != 'STRICT':
         raise FormatError('inline assignment requires a strict unit context')
     flags = profile_flags(profile, context['segment'], cat)
-    parent, = cat['profiles'][profile]['parents']
     trial, = [ROOT / p for p in assignment['evidence'] if p.endswith('.json')]
     source, = [ROOT / p for p in assignment['evidence'] if p.endswith('.c')]
     record = read_json(trial)
+    if profile == 'unit':
+        if (record['source_sha256'] != sha256(source.read_bytes())
+                or [f['symbol'] for f in record['functions']] != context['publics']):
+            raise FormatError('whole-unit source or public order differs')
+        return _check_unit_trial(cat, assignment, context, record)
+    parent, = cat['profiles'][profile]['parents']
     control = record['settings']['profile']
     winner = record['settings'][flags[-1]]
     if (record['source_sha256'] != sha256(source.read_bytes())
@@ -176,7 +234,7 @@ def validate(cat=None):
         if 'inline_level' in cat['profiles'].get(a['profile'], {}):
             try:
                 _check_inline_trial(cat, a)
-            except (OSError, KeyError, TypeError, ValueError) as exc:
+            except (OSError, KeyError, TypeError, ValueError, IndexError) as exc:
                 problems.append('invalid inline evidence for %s: %s' % (a['id'], exc))
         if a.get('strength') not in ('STRICT', 'DIAGNOSTIC'):
             problems.append('assignment %s lacks a reviewed strength' % a['id'])

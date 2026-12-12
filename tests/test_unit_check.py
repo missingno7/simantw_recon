@@ -16,6 +16,25 @@ ARGS = [str(PILOT / 'simant1.c'), '--segment', 'SIMANT1_MODULE']
 
 
 class UnitCheckTests(unittest.TestCase):
+    def test_global_profile_and_separate_diagnostic_switches(self):
+        symbols = uc.mapsym.parse(uc.fixture('SIMANTW.SYM'))
+        segment = 'SIMTWO_MODULE'
+        name, flags = uc.options(b'', segment, 'unit', None, symbols)
+        self.assertEqual(flags, ['/AL', '/G2', '/Gs', '/Oegilwz', '/Ob2', '/GA', '/NTSIMTWO_MODULE'])
+        self.assertEqual(uc.profiles.identify_profile(flags), (name, segment))
+        _, diag = uc.options(b'', segment, 'ogi', ['/Ob2', '/Oz', '/GA'], symbols)
+        self.assertEqual(sorted(diag), sorted(flags))
+        self.assertEqual(uc.options(b'', segment, name, ['/Oz', '/GA'], symbols)[1], flags)
+        with self.assertRaises(FormatError):
+            uc.options(b'', segment, name, '/Ob1', symbols)
+
+    def test_only_the_documented_restart_is_recognized(self):
+        warning = ("input.c(629) : warning C4713: GetMyDis: INTERNAL COMPILER ERROR; restarting\r\n"
+                   "\t\t(compiler file '@(#)reg86.c:1.26', line 1022)\r\n")
+        self.assertTrue(uc.RESTART.search(warning))
+        for token in ('GetMyDis', '1022', 'reg86.c', '4713', 'restarting'):
+            self.assertFalse(uc.RESTART.search(warning.replace(token, 'other')))
+
     def pilot(self, expected_status, *extra):
         # Freeze the earlier admission set so the tests survive publication.
         prior = {r['symbol']: {} for r in read_json(PILOT / 'RESULTS.json')['functions'] if r['admitted']}

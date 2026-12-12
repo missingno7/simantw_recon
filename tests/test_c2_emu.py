@@ -55,6 +55,14 @@ def tearDownModule():
 
 
 class PassEmulatorTests(unittest.TestCase):
+    def test_full_ga_captured_driver_order(self):
+        cl = c2_emu.CLFlags(['/AL', '/G2', '/Gs', '/Oegilwz', '/Ob2', '/GA', '/NTSIMTWO_MODULE'])
+        self.assertIn('-Ob 2 -Oc -Oe -Og -Oi -Ol -Oo -Ot -Ow -Oz -Ze -G2 -GA -Gs', cl.c1())
+        self.assertIn('-Oc -Oe -Og -Ol -Ot -Ow -Oz -G2 -GA -NT "SIMTWO_MODULE"', cl.c2())
+        self.assertNotIn('-On', cl.c1() + cl.c2())
+        self.assertEqual(cl.c3(), c2_emu.CLFlags(['/Oegilw', '/GA', '/NTSIMTWO_MODULE']).c3())
+        self.assertNotIn('-Oz', cl.c3())
+
     def test_ms32krnl_ordinals_resolve_to_win32_names(self):
         ex = c2_emu.krnl_exports()
         self.assertEqual(ex[0x19A], '_CreateFileA@28')

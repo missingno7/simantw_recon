@@ -52,6 +52,43 @@ class AssignmentTests(unittest.TestCase):
 
 
 class ControlTests(unittest.TestCase):
+    def test_measured_neutral_is_distinct_from_a_negative(self):
+        cp = intake.profiles
+        comp = cp.unit_context('simant1:75F4')
+        previous = {comp['id']: 'baseline'}
+        assignment = dict(context=comp['id'], previous_profiles=previous)
+        trial = dict(component=comp['id'], previous_profiles=previous, settings={},
+                     functions=[dict(symbol=n, settings={}) for n in comp['publics']])
+        for name, outcome in [('baseline', 'neutral'), ('unit', 'winner')]:
+            trial['settings'][name] = dict(flags=cp.profile_flags(name, comp['segment']),
+                result='STRONGLY_SUPPORTED_MEMBER', issues=[], outcome=outcome,
+                dosbox_sha256='1' * 64, c2_emu_sha256='1' * 64)
+            for f in trial['functions']:
+                f['settings'][name] = dict(exact=True)
+        cat = cp.catalog()
+        cp._check_unit_trial(cat, assignment, comp, trial)
+        for change in (dict(outcome='rejected'), dict(result='COMPARISON_ERROR'),
+                       dict(dosbox_sha256='2' * 64), dict(flags=[])):
+            with patch.dict(trial['settings']['baseline'], change), self.assertRaises(FormatError):
+                cp._check_unit_trial(cat, assignment, comp, trial)
+        trial['functions'][0]['settings']['unit']['exact'] = False
+        with self.assertRaises(FormatError):
+            cp._check_unit_trial(cat, assignment, comp, trial)
+
+    def test_whole_component_union_must_be_contiguous_and_complete(self):
+        cp = intake.profiles
+        comp = cp.unit_context('simtwo:1378', 'simtwo:3E6C')
+        self.assertEqual(len(comp['publics']), 24)
+        self.assertEqual(comp['publics'][-3:], ['_Reproduce', '_StartMigrate', '_EndMigrate'])
+        with self.assertRaises(FormatError):
+            cp.unit_context('simtwo:3E6C', 'simtwo:1378')
+        with self.assertRaises(FormatError):
+            cp.unit_context('simone:56DA', 'simtwo:1378')
+        cat = dict(contexts={'wide': dict(publics=comp['publics'] + ['_InitSow'])},
+                   assignments=[dict(id='other', context='wide')])
+        with self.assertRaisesRegex(FormatError, 'partially'):
+            intake.assign_unit(cat, comp, {}, [], 'test')
+
     def test_parent_must_be_a_real_refutation(self):
         intake.WORK.mkdir(exist_ok=True, parents=True)
         with tempfile.TemporaryDirectory(dir=intake.WORK) as tmp, patch.object(intake, 'ROOT', Path(tmp)), \

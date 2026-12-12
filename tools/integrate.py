@@ -1,6 +1,7 @@
 """Supervisor intake for a whole reviewed component. Default is a private rehearsal.
 
     python tools/integrate.py SRC.c --component OBJECT --extra /Ob2 --reason TEXT
+    python tools/integrate.py SRC.c --component FIRST [--through LAST] --profile unit --reason TEXT
 
 The existing tools resolve ROOT from their own file locations. Run them in a
 private build tree, including their locks, DOS volumes and compiler cache.
@@ -72,8 +73,8 @@ def snapshot(dest, full):
             shutil.copyfile(ROOT / name, path)
 
 
-def control(source, segment, parent, extra, negative=False):
-    label = extra or 'profile'
+def control(source, segment, parent, extra, negative=False, allow_neutral=False):
+    label = parent if allow_neutral else (extra or 'profile')
     out = ROOT / 'build/controls' / label.lstrip('/')
     args = [sys.executable, '-B', 'tools/unit_check.py', source, '--segment', segment,
             '--profile', parent, '--real', '--out', out]
@@ -89,7 +90,7 @@ def control(source, segment, parent, extra, negative=False):
     require(result['real'] and result['flags'] == flags and result['source_sha256'] == sha256((ROOT / source).read_bytes())
             and result['object_sha256'] == identity(path.parent / 'OUTPUT.OBJ')['sha256'], 'control identity mismatch')
     print(parent, label, verdict, result['code_bytes'], result['object_sha256'], file=sys.stderr, flush=True)
-    if negative:
+    if negative and not (allow_neutral and verdict in profiles.GOOD):
         require(run.returncode == 1 and verdict == 'RULED_OUT_MEMBER',
                 'negative control must be RULED_OUT_MEMBER, got ' + verdict)
     else:
@@ -99,11 +100,18 @@ def control(source, segment, parent, extra, negative=False):
     return result
 
 
-def record_trial(folder, comp, parent, extra):
+def record_trial(folder, comp, parent, extra, previous=None):
     source = relative(folder / 'source.c')
-    trials = {'profile': control(source, comp['segment'], parent, None, negative=bool(extra))}
-    if extra:
-        trials[extra] = control(source, comp['segment'], parent, extra)
+    if previous:
+        winner = 'unit'
+        trials = {name: control(source, comp['segment'], name, None, negative=True, allow_neutral=True)
+                  for name in dict.fromkeys(previous.values())}
+        trials[winner] = control(source, comp['segment'], winner, None)
+    else:
+        winner = extra or 'profile'
+        trials = {'profile': control(source, comp['segment'], parent, None, negative=bool(extra))}
+        if extra:
+            trials[extra] = control(source, comp['segment'], parent, extra)
     settings = {}
     functions = [dict(symbol=name, settings={}) for name in comp['publics']]
     for label, result in trials.items():
@@ -113,7 +121,10 @@ def record_trial(folder, comp, parent, extra):
                 (sorted(set(comp['publics']) - set(names)), sorted(set(names) - set(comp['publics']))))
         # unit_check --real previously required byte equality of the two objects.
         digest = result['object_sha256']
+        good = comparison['result'] in profiles.GOOD
+        outcome = 'winner' if label == winner else ('neutral' if good else 'rejected')
         settings[label] = dict(flags=result['flags'], dosbox_sha256=digest, c2_emu_sha256=digest,
+                               outcome=outcome, logs=result['logs'],
                                code_bytes=result['code_bytes'], object_fixups=result['object_fixups'],
                                contributions=[{k: c[k] for k in ('segment', 'original_segment', 'original_offset',
                                                'length', 'literal_equal', 'literal_compared')}
@@ -123,14 +134,66 @@ def record_trial(folder, comp, parent, extra):
         for function, row in zip(functions, result['rows']):
             exact = (comparison['result'] in profiles.GOOD and 'error' not in row
                      and row['target'] is not None and row['delta'] == 0 and not row['changed'])
-            require(exact or label != (extra or 'profile'), 'unverified public ' + row['name'])
+            require(exact or not good, 'unverified public ' + row['name'])
             function['settings'][label] = dict(row, exact=exact)
     record = dict(component=comp['id'], parent=parent, source_sha256=identity(ROOT / source)['sha256'],
                   exe_sha256=sha256(fixture('SIMANTW.EXE')), sym_sha256=sha256(fixture('SIMANTW.SYM')),
                   toolchain_lock_sha256=identity(ROOT / 'layout/toolchain.json')['sha256'],
                   functions=functions, settings=settings)
+    if previous:
+        record['previous_profiles'] = previous
     write_json(folder / 'RESULTS.json', record)
-    return trials[extra or 'profile']
+    return trials[winner]
+
+
+def previous_profiles(cat, comp):
+    previous = {}
+    for symbol in comp['publics']:
+        resolved = profiles.resolve(symbol, cat)
+        key, name = resolved['component'], resolved['name']
+        require(key in comp['components'] and previous.setdefault(key, name) == name,
+                'component or profile ambiguity for ' + symbol)
+    require('unit' not in previous.values(), 'unit profile already assigned in this scope')
+    return previous
+
+
+def assign_unit(cat, comp, previous, evidence, reason):
+    """Keep earlier context definitions. Supersede only assignments wholly inside the new scope."""
+    cid = comp['id']
+    members = set(comp['publics'])
+    old = []
+    for a in cat['assignments']:
+        scope = set(cat['contexts'].get(a.get('context'), {}).get('publics', [])) | set(a.get('symbols', []))
+        if scope & members:
+            require(scope <= members, 'cannot partially supersede ' + a['id'])
+            old.append(a)
+    context = cat['contexts'].setdefault(cid, dict(publics=comp['publics'], segment=comp['segment'],
+        source='evidence/topology/build-topology.json', basis='Strict whole-unit comparison', recorded=publication.timestamp()))
+    require(context['publics'] == comp['publics'] and context['segment'] == comp['segment'],
+            'catalogue context differs from topology for ' + cid)
+    context['components'] = comp['components']
+    assignment = dict(id='asg-' + cid.replace(':', '-').lower() + '-unit', context=cid, profile='unit',
+                      symbols=[], strength='STRICT', evidence=evidence, reason=reason,
+                      previous_profiles=previous, reviewed=publication.timestamp())
+    if old:
+        assignment['supersedes'] = old[0]['id'] if len(old) == 1 else [a['id'] for a in old]
+    cat['assignments'] = [a for a in cat['assignments'] if a not in old] + [assignment]
+
+
+def register(comp, source, reason):
+    if len(comp.get('components', [])) <= 1:
+        return tu_assembly.build_unit(comp['id'], unit_source=source, reason=reason)
+    # The reviewed-source composer accepts one component. Give it the exact,
+    # MAPSYM-checked union as a private input, leaving the proof topology intact.
+    original = tu_assembly.TOPOLOGY
+    projection = ROOT / 'build/reviewed-scope.json'
+    joined = dict(comp, join_evidence=dict(components=comp['components'], trial=relative((ROOT / source).with_name('RESULTS.json'))))
+    write_json(projection, dict(units=[dict(segment=comp['segment'], candidate_unit=comp['id'], components=[joined])]))
+    try:
+        tu_assembly.TOPOLOGY = projection
+        return tu_assembly.build_unit(comp['id'], unit_source=source, reason=reason)
+    finally:
+        tu_assembly.TOPOLOGY = original
 
 
 def assign(cat, comp, parent, extra, evidence, reason):
@@ -267,30 +330,40 @@ def stage():
     """Run only in the copied tree. Even final promotion and validation are isolated."""
     from verify_recovery import verify
     args = argparse.Namespace(**read_json(ROOT / 'build/request.json'))
-    cid = args.component
-    comp = tu_assembly.topology_units()[cid]
+    comp = (profiles.unit_context(args.component, args.through) if args.profile
+            else tu_assembly.topology_units()[args.component])
+    cid = comp['id']
     cat = profiles.catalog()
     profiles.validate(cat)
-    resolutions = [profiles.resolve(n, cat) for n in comp['publics']]
-    current = resolutions[0]['name']
-    require(all(p['component'] == cid and p['name'] == current for p in resolutions),
-            'component or profile ambiguity for ' + cid)
-    parent, extra = current, args.extra
-    if 'inline_level' in cat['profiles'][current]:
-        parent, = cat['profiles'][current]['parents']
-        inline = '/Ob%d' % cat['profiles'][current]['inline_level']
-        require(extra in (None, inline), 'conflicting assigned inline level')
-        extra = inline
     folder = ROOT / args.folder
-    winner = record_trial(folder, comp, parent, extra)
-    name = current
-    if extra and current == parent:
-        evidence = [relative(folder / f) for f in ('RESULTS.json', 'REPORT.md', 'source.c')]
-        name = assign(cat, comp, parent, extra, evidence, args.reason)
+    evidence = [relative(folder / f) for f in ('RESULTS.json', 'REPORT.md', 'source.c')]
+    if args.profile:
+        name = args.profile
+        previous = previous_profiles(cat, comp)
+        winner = record_trial(folder, comp, None, None, previous)
+        assign_unit(cat, comp, previous, evidence, args.reason)
         write_json(profiles.CATALOG, cat)
+    else:
+        resolutions = [profiles.resolve(n, cat) for n in comp['publics']]
+        current = resolutions[0]['name']
+        require(all(p['component'] == cid and p['name'] == current for p in resolutions),
+                'component or profile ambiguity for ' + cid)
+        require(current != 'unit', 'unit profile already assigned in this scope')
+        parent, extra = current, args.extra
+        if 'inline_level' in cat['profiles'][current]:
+            parent, = cat['profiles'][current]['parents']
+            inline = '/Ob%d' % cat['profiles'][current]['inline_level']
+            require(extra in (None, inline), 'conflicting assigned inline level')
+            extra = inline
+        winner = record_trial(folder, comp, parent, extra)
+        name = current
+        if extra and current == parent:
+            name = assign(cat, comp, parent, extra, evidence, args.reason)
+            write_json(profiles.CATALOG, cat)
     profiles.validate()
     require(all(profiles.resolve(n, cat)['name'] == name for n in comp['publics']), 'assignment did not cover component')
-    spec = tu_assembly.build_unit(cid, unit_source=relative(folder / 'source.c'), reason=args.reason)
+    spec = register(comp, relative(folder / 'source.c'), args.reason)
+    require(spec['members'] == comp['publics'], 'registered scope differs from comparison')
     unit = spec['unit']
     require(spec['flags'] == winner['flags'], 'unit flags differ from trial')
     test = tu_assembly.test_unit(unit)
@@ -303,6 +376,10 @@ def stage():
     print('Verify-only passed. Checking initialized positions and both images.', file=sys.stderr, flush=True)
     proof = read_json(ROOT / checked['evidence'])
     result = preflight(spec, proof, winner, manifest)
+    if args.profile:
+        settings = read_json(folder / 'RESULTS.json')['settings']
+        result['controls'] = {k: v['outcome'] for k, v in settings.items() if k != 'unit'}
+        result['diagnostics'] = winner['logs']['c2_emu'].strip()
     result.update(component=cid, unit=unit, id=checked['id'], profile=name, publics=len(comp['publics']),
                   result=checked['result'], object_sha256=winner['object_sha256'], published=False)
     if args.publish:
@@ -367,15 +444,18 @@ def integrate(args):
     cid = args.component
     require(cid in tu_assembly.topology_units() and re.fullmatch(r'[A-Za-z0-9_]+:[0-9A-Fa-f]{4}', cid),
             'unknown or unsafe component ' + cid)
+    require(not args.through or args.profile == 'unit', '--through requires --profile unit')
+    scope = profiles.unit_context(cid, args.through) if args.profile else dict(id=cid, components=[cid])
     require(args.reason.strip() and (args.steered is None or args.steered.strip()), 'empty reason or steering text')
     source = (ROOT / args.source).resolve(strict=True)
     report = ((ROOT / args.evidence_from if args.evidence_from else source.parent) / 'REPORT.md').resolve(strict=True)
     require(source.is_relative_to(ROOT) and source.suffix.lower() == '.c' and report.is_relative_to(ROOT)
             and report.read_bytes().strip(), 'need a repository C source and nonempty worker REPORT.md')
-    folder = 'evidence/experiments/units/' + cid.replace(':', '_')
+    folder = 'evidence/experiments/units/' + scope['id'].replace(':', '_')
     WORK.mkdir(parents=True, exist_ok=True)
     with publication.publication_lock() if args.publish else nullcontext():
-        unit_owner.require(cid, 'supervisor')
+        for component in scope['components']:
+            unit_owner.require(component, 'supervisor')
         require(not publication.JOURNAL.exists() or read_json(publication.JOURNAL)['status'] != 'PREPARED',
                 'pending publication, recover it first')
         require(not (ROOT / folder).exists(), 'unit evidence already exists: ' + folder)
@@ -396,6 +476,7 @@ def integrate(args):
             subprocess.run([sys.executable, '-B', '-c', "import sys; sys.path.insert(0,'tools'); import integrate; integrate.stage()"],
                            env=env, cwd=dest, stdout=sys.stderr, check=True)
             result = read_json(dest / 'build/result.json')
+            require(result['component'] == scope['id'], 'reviewed scope changed')
             require(original == baseline(), 'canonical inputs changed during integration, retry from a fresh snapshot')
             unit = 'evidence/recovery/units/' + result['unit']
             ident = result['id']
@@ -411,7 +492,8 @@ def integrate(args):
                 for tree in (folder, unit):
                     new.extend(p.relative_to(dest).as_posix() for p in (dest / tree).rglob('*') if p.is_file())
                 with unit_owner._lock():
-                    unit_owner.require(cid, 'supervisor')
+                    for component in scope['components']:
+                        unit_owner.require(component, 'supervisor')
                     install(dest, new + [CATALOG, PROVENANCE, 'docs/image.json', 'build/image/ledger.json',
                                          'build/image/SIMANTW.EXE'], ident)
                 result['published'] = True
@@ -422,7 +504,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('source')
     parser.add_argument('--component', required=True)
-    parser.add_argument('--extra', choices=['/Ob2'])
+    parser.add_argument('--through', help='last complete component of a contiguous --profile unit delivery')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--extra', choices=['/Ob2'])
+    mode.add_argument('--profile', choices=['unit'])
     parser.add_argument('--reason', required=True)
     parser.add_argument('--steered')
     parser.add_argument('--evidence-from', help='directory containing REPORT.md (defaults to source directory)')

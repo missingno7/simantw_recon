@@ -481,15 +481,19 @@ class CLFlags:
             else:
                 raise ValueError('unsupported CL flag for emulation: %s' % f)
         letters = set(self.opt)
-        if not letters <= set('egilw') or not {'e', 'l', 'w'} <= letters:
+        if not letters <= set('egilwz') or not {'e', 'l', 'w'} <= letters:
             raise ValueError('unsupported /O letters: %s' % self.opt)
         self.g = 'g' in letters
         self.i = 'i' in letters
+        self.z = 'z' in letters
 
     def c1(self, stem='input', obj='OUTPUT.OBJ'):
         b = chr(92)
         o = f'-Ob {self.inline_level} -Oc -Oe' + (' -Og' if self.g else '') + (' -Oi' if self.i else '') + ' -Ol -On -Oo -Ot -Ow'
         ga = ' -GA' if self.ga else ''
+        if self.z:
+            # Measured CL 7.00 /Oz pass order (i-flags, full_ga).
+            o = o.replace(' -On', '') + ' -Oz'
         win = ' -D_WINDOWS' if self.ga else ''
         return ('-ef "T:%sBIN%sc1.err" -il "%s" -f "%s.c" -pc %s:/ -Q 24242 -A lfd %s -Ze -G2%s -Gs -W 1 '
                 '-c "%s" %s%s -I"./" ' % (b, b, IL_PREFIX, stem.lower(), b, o, ga, obj, C1_DEFINES, win))
@@ -497,6 +501,8 @@ class CLFlags:
     def c2(self):
         b = chr(92)
         o = '-Oc -Oe' + (' -Og' if self.g else '') + ' -Ol -On -Ot -Ow'
+        if self.z:
+            o = o.replace(' -On', '') + ' -Oz'
         ga = ' -GA' if self.ga else ''
         return ('-ef "T:%sBIN%sc23.err" -il "%s" -A lfd -Bm 2048 %s -G2%s -NT "%s" -W 1 '
                 % (b, b, IL_PREFIX, o, ga, self.nt))
