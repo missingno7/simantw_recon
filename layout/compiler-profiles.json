@@ -2531,6 +2531,53 @@
         "simant:493E",
         "simant:4C0C"
       ]
+    },
+    "simant:0000-01B6": {
+      "publics": [
+        "_StopSimulation",
+        "_RestartSimulation",
+        "_CleanUp",
+        "_DecodeString",
+        "_DoUserButtonUpdate",
+        "_UpdateUserButtons",
+        "_SetUserButton",
+        "_DoUserButton",
+        "_DoBookMark",
+        "_ClearBookmarks",
+        "_DrawRibbonMessage",
+        "_DoEvent",
+        "_HelpKeyDown",
+        "_DoKeyDown",
+        "_DoMouse",
+        "_DoNextWindow",
+        "_DoMenuEntry",
+        "_AdjustWndMinMax",
+        "MYENUMFUNC",
+        "_RedrawWindows",
+        "_DoDebugWin",
+        "_NetBIOSPost",
+        "_ProcessPost",
+        "_NetworkSend",
+        "_UpdateWindows",
+        "MYTIMERFUNC",
+        "_LoadFancyCursor",
+        "_SetFancyCursor",
+        "MAINWNDPROC",
+        "_InitInstance",
+        "_InitApplication",
+        "_PatchColorArrays",
+        "WINMAIN"
+      ],
+      "segment": "SIMANT_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T17:15:29.959360+00:00",
+      "components": [
+        "simant:0000",
+        "simant:0050",
+        "simant:010A",
+        "simant:01B6"
+      ]
     }
   },
   "assignments": [
@@ -2701,18 +2748,6 @@
       "reviewed": "2026-09-26T08:29:18.463004+00:00"
     },
     {
-      "id": "asg-simant-010a-ogi",
-      "context": "simant:010A",
-      "profile": "ogi",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/DecodeString.json"
-      ],
-      "reason": "_DecodeString probe is strictly closer under the intrinsic profile due to far strlen expansion to REPNE SCASB; topology component simant:010A contains only _DecodeString and has zero admitted members to regress.",
-      "reviewed": "2026-09-26T09:22:13.467570+00:00"
-    },
-    {
       "id": "asg-gr-364c-ogi",
       "context": "gr:364C",
       "profile": "ogi",
@@ -2854,19 +2889,6 @@
       ],
       "reason": "The row-copy _fmemcpy candidate reproduces REP MOVSW/ADC/REP MOVSB and improves _CopyMonoBitmap from 36/316 to 49/316 opcodes under oi and ogi equally. Admitted sources of the context compile identically under oi (supervisor check 2026-09-26).",
       "reviewed": "2026-09-26T21:17:57.030761+00:00"
-    },
-    {
-      "id": "asg-simant-01b6-oi-ga",
-      "context": "simant:01B6",
-      "profile": "oi-ga",
-      "symbols": [],
-      "strength": "STRICT",
-      "evidence": [
-        "evidence/experiments/profile-residues/probes/MYENUMFUNC.json",
-        "evidence/experiments/optimizer-profile/probes/WINMAIN.json"
-      ],
-      "reason": "Keeps the /GA evidence of asg-simant-01b6-ga (MYENUMFUNC) and adds /Oi: WINMAIN's REPE CMPSB/CMPSW compare sites are inline memcmp, and its natural source improves from 291/581 to 303/581 opcodes only with /Oi (oi minimal over baseline; og adds nothing). Supersedes asg-simant-01b6-ga; admitted sources of the context compile identically under oi-ga (supervisor check 2026-09-26).",
-      "reviewed": "2026-09-26T21:39:52.581881+00:00"
     },
     {
       "id": "asg-gr-5492-og",
@@ -3929,6 +3951,30 @@
       },
       "reviewed": "2026-12-12T17:12:01.269651+00:00",
       "supersedes": "asg-simant-493e-og"
+    },
+    {
+      "id": "asg-simant-0000-01b6-unit",
+      "context": "simant:0000-01B6",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/simant_0000-01B6/RESULTS.json",
+        "evidence/experiments/units/simant_0000-01B6/REPORT.md",
+        "evidence/experiments/units/simant_0000-01B6/source.c"
+      ],
+      "reason": "Recover the complete SIMANT shell at 0000-45E4 including its public string pointers and seven KEYBOARD ordinal 131 calls. Prove the 45-word win_hwnd array from BCA6 to win_initted at BD00, retaining previously initialized words 34 and 35.",
+      "previous_profiles": {
+        "simant:0000": "baseline",
+        "simant:0050": "baseline",
+        "simant:010A": "ogi",
+        "simant:01B6": "oi-ga"
+      },
+      "reviewed": "2026-12-12T17:15:29.959360+00:00",
+      "supersedes": [
+        "asg-simant-010a-ogi",
+        "asg-simant-01b6-oi-ga"
+      ]
     }
   ],
   "refutations": [
