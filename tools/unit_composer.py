@@ -619,7 +619,12 @@ def _static_size(item: Item) -> int | None:
 
 
 def _target_private_start(spec: dict) -> tuple[str, int] | None:
-    report = (spec.get("last_test") or {}).get("report")
+    # The tracked summary survives cleanup of build/unit-diagnostics.
+    summary = spec.get("last_test") or {}
+    for c in summary.get("contributions", []):
+        if c.get("segment") in ("_DATA", "_BSS") and isinstance(c.get("original_offset"), int):
+            return c["segment"], c["original_offset"]
+    report = summary.get("report")
     options = [ROOT / report] if report else []
     options.append(UNITS / spec.get("unit", "") / "test/results.json")
     for path in options:

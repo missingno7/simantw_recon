@@ -18,6 +18,7 @@ from pathlib import Path
 from common import ROOT, FormatError, read_json, write_json, identity, sha256
 
 UNITS = ROOT / 'evidence/recovery/units'
+DIAGNOSTICS = ROOT / 'build/unit-diagnostics'
 REVIEWED = ROOT / 'evidence/topology/supervisor-unit-sources'
 TOPOLOGY = ROOT / 'evidence/topology/build-topology.json'
 
@@ -1600,7 +1601,7 @@ def harmonize(component_id, members, flags, folder, layout='preambles-first', ov
     keeps its exact body when its own source is recompiled in isolation with
     that spelling substituted. The first admissible spelling (most users
     first) becomes a recorded override; a name with no admissible spelling
-    stays a conflict. Every trial compile is kept under the unit folder."""
+    stays a conflict. Preserve trial sources and verdicts. Verbose comparisons live in build/."""
     from codegen_grinder import run
     from common import cards
     sources = preserved_sources()
@@ -1647,7 +1648,7 @@ def harmonize(component_id, members, flags, folder, layout='preambles-first', ov
                 path = trial_dir / ('%s_%s_%s.c' % (u.lstrip('_'), re.sub(r'[^A-Za-z0-9]+', '_', name), key))
                 path.write_text(source, encoding='latin1')
                 report = run(dict(symbol=u, source=path.relative_to(ROOT).as_posix(), compiler='msc700', flags=flags, max_candidates=1, axes=[], publics=[u]),
-                             (trial_dir / ('%s_%s_%s' % (u.lstrip('_'), re.sub(r'[^A-Za-z0-9]+', '_', name), key))).relative_to(ROOT).as_posix(), cache=True)
+                             (DIAGNOSTICS / folder.name / 'harmonize' / path.stem).relative_to(ROOT).as_posix(), cache=True)
                 comparison = report['results'][0]['comparison']
                 exact = body_exact(comparison)
                 trials.append(dict(name=name, spelling=spelling, member=u, source=path.relative_to(ROOT).as_posix(), exact=exact, result=comparison['result']))
@@ -1662,7 +1663,7 @@ def harmonize(component_id, members, flags, folder, layout='preambles-first', ov
         else:
             overrides[name] = accepted
     write_json(folder / 'harmonize.json', dict(component=component_id, members=order, overrides=overrides, unresolved=unresolved, trials=trials,
-                                                scope='Declaration spellings chosen only when every user keeps its exact body in isolation; trial sources and reports are kept'))
+                                                scope='Declaration spellings chosen only when every user keeps its exact body in isolation; trial sources and verdicts are kept'))
     return dict(status='COMPOSED' if not unresolved else 'DECLARATION_CONFLICT', overrides=overrides, unresolved=unresolved, trials=trials)
 
 
@@ -1865,7 +1866,8 @@ def test_unit(unit_id):
         raise FormatError('unit source changed since composition')
     grinder_spec = dict(symbol=spec['members'][0], source=spec['source'], compiler='msc700', flags=spec['flags'], max_candidates=1, axes=[],
                         semantic_summary='Unit assembly of preserved sources: ' + unit_id, publics=spec['members'])
-    report = run(grinder_spec, (folder / 'test').relative_to(ROOT).as_posix(), cache=True)
+    out = DIAGNOSTICS / folder.name / 'test'
+    report = run(grinder_spec, out.relative_to(ROOT).as_posix(), cache=True)
     best = report['results'][0]
     comparison = best['comparison']
     if spec.get('scaffold', {}).get('private_zero_gaps'):
@@ -1876,7 +1878,7 @@ def test_unit(unit_id):
                    private_constraint_placements=comparison.get('private_constraint_placements'), literal_equal=comparison.get('literal_equal'), literal_compared=comparison.get('literal_compared'),
                    fixups_equal=comparison.get('fixups_equal'), fixups_total=comparison.get('fixups_total'),
                    contributions=[dict(segment=c['segment'], original_offset=c['original_offset'], length=c['length'], divergences=len(c['divergences']), failed_fixups=sum(1 for f in c['fixups'] if not f['equal'])) for c in comparison.get('contributions', [])],
-                   compiler_log=best['receipt']['stdout'][-600:] if comparison['result'] == 'COMPILE_FAILED' else None, report=(folder / 'test/results.json').relative_to(ROOT).as_posix(), tested=timestamp())
+                   compiler_log=best['receipt']['stdout'][-600:] if comparison['result'] == 'COMPILE_FAILED' else None, report=(out / 'results.json').relative_to(ROOT).as_posix(), tested=timestamp())
     spec['last_test'] = summary
     write_json(folder / 'unit.json', spec)
     return summary

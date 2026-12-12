@@ -80,7 +80,10 @@ def rank(row):
             r.get('literal_equal',0)/max(r.get('literal_compared',1),1),-len(r.get('issues',[])))
 
 def run(spec,path,limit=None,cache=False):
-    output=ROOT/path;output.mkdir(parents=True,exist_ok=True)
+    output=ROOT/path
+    if output.resolve().is_relative_to((ROOT/'evidence').resolve()):
+        raise FormatError('verbose grinder output belongs under build/, outside evidence/')
+    output.mkdir(parents=True,exist_ok=True)
     budget=spec.get('max_candidates',1000)
     if not isinstance(budget,int) or not 1<=budget<=10000:raise FormatError('invalid candidate budget')
     candidates=list(itertools.islice(variants(spec),min(budget,limit) + 1 if limit is not None and limit>0 else budget+1))

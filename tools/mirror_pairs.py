@@ -121,7 +121,7 @@ def run(from_symbol, to_symbol, register=True):
     profile = cp.resolve(to_symbol)
     flags = cp.profile_flags(profile['name'], comp.get('segment') or cp.component_of(from_symbol)['segment'])
     report = grind(dict(symbol=to_symbol, source=path.relative_to(ROOT).as_posix(), compiler='msc700', flags=flags, max_candidates=1, axes=[], publics=[to_symbol]),
-                   (OUT / ('test_' + to_symbol.lstrip('_'))).relative_to(ROOT).as_posix(), cache=True)
+                   'build/mirror-pairs/test_' + to_symbol.lstrip('_'), cache=True)
     row = report['results'][0]
     comparison = row['comparison']
     d = comparison.get('diagnostic') or {}
