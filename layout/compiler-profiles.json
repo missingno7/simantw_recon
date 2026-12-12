@@ -2264,6 +2264,34 @@
         "simant:8A6A",
         "simant:8A76"
       ]
+    },
+    "antedit:C19A-C19C": {
+      "publics": [
+        "_DeinitMapFunctions",
+        "_InitMapFunctions",
+        "_ProcMapEvent",
+        "_ProcMapRibbonEvent",
+        "_OpenMapWindow",
+        "_DrawMapCursor",
+        "_EraseMapCursor",
+        "_ToggleMapCursor",
+        "_DrawMapData",
+        "_AllocateMapBuffer",
+        "_DrawMap",
+        "_win_DrawMapWindow",
+        "_DrawMapSpider",
+        "_DrawMapFoot",
+        "_MapToYellowAnt",
+        "_Mini_DrawMapI"
+      ],
+      "segment": "ANTEDIT_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T16:17:01.528718+00:00",
+      "components": [
+        "antedit:C19A",
+        "antedit:C19C"
+      ]
     }
   },
   "assignments": [
@@ -2788,19 +2816,6 @@
       ],
       "reason": "font_ReadFont gains four opcode matches under /Og and is the sole public in this component, with no admitted member to regress. Admitted sources of the context (0) compile identically under og (supervisor check 2026-09-26).",
       "reviewed": "2026-09-26T22:57:25.167043+00:00"
-    },
-    {
-      "id": "asg-antedit-c19c-ogi",
-      "context": "antedit:C19C",
-      "profile": "ogi",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/helper_3_D7A0.json"
-      ],
-      "reason": "Unnamed static helper 3:D7A0 lies inside the antedit:C19C MAPSYM-bounded range (called by _DrawMap) and contains MSC's /Oi inline _fmemcmp (3:DA37 xor ax,ax; repe cmpsb; je; sbb ax,ax; sbb ax,-1) and inline _fmemcpy (3:DA61 rep movsw; adc cx,cx; rep movsb). Helper probe: ogi raises the fixup-bound helper diagnostic 198->207/398 and the DA21-DA6D compare/copy window 9->20/32 over parent og (toy evidence MSC7-I1-og vs MSC7-I1-ogi). Every admitted member is equally exact under og and ogi, so the earlier og assignment was not discriminated against ogi.",
-      "reviewed": "2026-09-28T21:06:28.139537+00:00",
-      "supersedes": "asg-antedit-c19c-og"
     },
     {
       "id": "asg-simone-56da-9c26-unit",
@@ -3554,6 +3569,25 @@
         "simant:8A76": "baseline"
       },
       "reviewed": "2026-12-12T16:11:44.020401+00:00"
+    },
+    {
+      "id": "asg-antedit-c19a-c19c-unit",
+      "context": "antedit:C19A-C19C",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/antedit_C19A-C19C/RESULTS.json",
+        "evidence/experiments/units/antedit_C19A-C19C/REPORT.md",
+        "evidence/experiments/units/antedit_C19A-C19C/source.c"
+      ],
+      "reason": "Reconstruct map window in original public order as one ANTEDIT_MODULE unit at C19A-DC1E with the global MSC 7 profile.",
+      "previous_profiles": {
+        "antedit:C19A": "baseline",
+        "antedit:C19C": "ogi"
+      },
+      "reviewed": "2026-12-12T16:17:01.528718+00:00",
+      "supersedes": "asg-antedit-c19c-ogi"
     }
   ],
   "refutations": [
