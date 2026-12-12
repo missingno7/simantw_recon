@@ -58,6 +58,12 @@ def rejected_reservation(module, comparison, exe, raw, initialized):
     return dict(ranges=transfer.ranges(holes), values=bytes(holes[k] for k in sorted(holes)).hex())
 
 
+def trial(proof):
+    receipt = proof['receipt']
+    row = dict(object=receipt['object'], identity=receipt['object_identity'], receipt=receipt)
+    return proof, [dict(row, symbol=name) for name in proof['publics']]
+
+
 def projected(ledger, manifest, collected):
     """Use the verified receipt for each new public, leaving other rows intact."""
     targets = dict(ledger['targets'])
@@ -69,7 +75,8 @@ def projected(ledger, manifest, collected):
             name = entry['symbol']
             rows[name] = entry
             targets[name] = dict(proof['targets'][name], source=receipt['source'], compiler=receipt['compiler'],
-                                 flags=receipt['flags'], profile='unit', unit=proof['unit'])
+                                 flags=receipt['flags'], profile=proof.get('compiler_profile', {}).get('name', 'unit'),
+                                 unit=proof['unit'])
     return dict(ledger, targets=targets), dict(manifest, game_objects=list(rows.values()))
 
 
@@ -101,13 +108,13 @@ def review(requests, prepared):
         prior = intake.proof_scope(spec, proof, winner, current)
         require(not old.keys() & prior.keys(), 'duplicate superseded public')
         old.update(prior)
-        receipt = proof['receipt']
-        row = dict(object=receipt['object'], identity=receipt['object_identity'], receipt=receipt)
+        _, entries = trial(proof)
+        row = entries[0]
         mod, cmp, placed = decode(row)
         require(not image.far_bss_claims(mod, cmp, raw, exe, symbols), 'new private FAR_DATA requires review')
         merge(candidates, placed)
         receivers[row['identity']['sha256']] = (placed, transfer.prefixes(cmp))
-        trials.append((proof, [dict(row, symbol=name) for name in proof['publics']]))
+        trials.append((proof, entries))
     rows = manifest['game_objects']
     removed = [r for r in rows if r['symbol'] in old]
     kept = [r for r in rows if r['symbol'] not in old]
@@ -167,7 +174,7 @@ def review(requests, prepared):
     staged, replacement = projected(updated, manifest, trials)
     gaps = image.scaffold_ranges(replacement)
     require(not any(gaps.get(r['object']) for _, rows in trials for r in rows), 'candidate would be masked')
-    verify(replacement, staged['targets'], publish=False)
+    verified = verify(replacement, staged['targets'], publish=False)
     after = image.build(write=False, debt=True, manifest=replacement, recovery=staged)
     intake.check_ranges(prior, candidates, exe, before, after)
     require(after['debt_total'] <= original['debt_total'], 'total raw debt would grow')
@@ -180,6 +187,8 @@ def review(requests, prepared):
                   deliveries=[p[4] for p in prepared], published=False, audit=audit)
     if args.publish:
         finish(requests, prepared, updated, manifest, result)
+    else:
+        intake.validate_projection(result, staged, replacement, verified)
     return result
 
 

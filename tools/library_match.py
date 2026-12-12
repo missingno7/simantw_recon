@@ -343,6 +343,36 @@ def unnamed_code_entry(raw,n,s,segment,address):
   if end>address or end<=pos:return None
   pos=end
 
+def _public_dgroup_pointer(m,n,anchors,placements,f,group,target,add):
+ # A public FAR_DATA initializer is anchored independently of the group
+ # frame. Neither this LOC3 nor its selector can supply the _DATA base.
+ si,p,ti=f['segment'],f['offset'],f['target_index']
+ if not (group and group['name']=='DGROUP' and f['frame_method']==1 and f['frame_index']>0
+         and f['target_method']==0 and ti in group['segments'] and ti in placements
+         and f['location_type']==3 and f['width']==4 and not f['self_relative']
+         and f['displacement']==0 and target and target['kind']=='internal'
+         and target['segment']==10 and 0<=target['offset']<=0xffff):return False
+ src,dst=m['segments'][si-1],m['segments'][ti-1]
+ sg,base=placements[si]
+ if not (src['class']=='FAR_DATA' and sg!=10 and n['segments'][sg-1]['kind']=='DATA'
+         and dst['name']=='_DATA' and dst['class']=='DATA'
+         and any(a<=p and p+4<=b for a,b in src['initialized_ranges'])
+         and any(a<=add<b for a,b in dst['initialized_ranges'])):return False
+ names={name for segment,offset,name in anchors.get(si,[]) if (segment,offset)==(sg,base)}
+ if not any(pub['segment']==si and pub['offset']==p and not pub.get('local')
+            and pub['name'] in names for pub in m['publics']):return False
+ if any(g is not f and g['segment']==si and g['offset']<p+4 and g['offset']+g['width']>p
+        for g in m['fixups']):return False
+ # Reject an overlapping or duplicate record before the site dictionary
+ # can collapse it. The ordinary LOC3 path checks both actual words.
+ site=base+p
+ hits=[(q,r) for r in n['segments'][sg-1]['relocations'] for q in r['sites']
+       if q<site+4 and q+r['width']>site]
+ if len(hits)!=1:return False
+ q,r=hits[0]
+ return (q==site+2 and r['source_type']==2 and r['width']==2 and not r['additive']
+         and r['target']==dict(kind='internal',segment=10,offset=0))
+
 def compare_member(m,raw,n,s,imports,allow_data=False):
  names=defaultdict(set)
  absolute={p['name']:p['offset'] for p in s['absolute_symbols']}
@@ -491,6 +521,8 @@ def compare_member(m,raw,n,s,imports,allow_data=False):
    if (any(row['segment_index']==si for row in far_evidence) and group and group['name']=='DGROUP'
        and f['location_type']==3 and f['target_method']==0 and f['target_index'] in group['segments']
        and target and target['kind']=='internal' and target['segment']==10):
+    frame_ok=True
+   if f['location_type']==3 and group and _public_dgroup_pointer(m,n,anchors,placements,f,group,target,add):
     frame_ok=True
    if stand_in is not None:
     # A near call from compared code to a static stand-in in the reserved

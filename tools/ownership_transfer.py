@@ -8,7 +8,6 @@ from pathlib import Path
 import re
 
 from common import FormatError, ROOT, identity
-import omf
 
 
 def require(ok, message):
@@ -44,7 +43,7 @@ def transfer(source, donor, receiver, left, right, prefix):
                 initialized=ranges(shared), retained_prefix=ranges(held))
 
 
-def checked_transfers(records, manifest, recovery, regenerate):
+def checked_transfers(records, manifest, recovery, measured):
     """Reconstruct every transfer from the actual two independently verified objects."""
     if not records:
         return {}, {}
@@ -59,9 +58,9 @@ def checked_transfers(records, manifest, recovery, regenerate):
             rows = objects[digest]
             path = ROOT / rows[0]['object']
             require(identity(path)['sha256'] == digest, 'transfer object identity changed')
-            module = omf.parse(path.read_bytes())
+            require(digest in measured, 'incomplete member for transfer ' + digest)
+            module, cmp, placed = measured[digest]
             code = any(s['class'] == 'CODE' and s['length'] for s in module['segments'])
-            cmp, placed = regenerate(module)
             cache[digest] = code, cmp, placed
         code, cmp, placed = cache[digest]
         require(code != data, 'ownership transfer must be data to code')

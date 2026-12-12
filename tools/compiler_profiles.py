@@ -135,7 +135,7 @@ def unit_context(first, through=None):
 
 
 def refuted_unit_control(result, segment, publics):
-    """Prove a negative even for a single public (no second anchor to disagree).
+    """Prove a negative even when all public anchors agree.
 
     NO_COMPLETE_MATCH alone is inconclusive. Require an authenticated object
     and a literal contradiction at the start of publicly anchored code before
@@ -145,7 +145,7 @@ def refuted_unit_control(result, segment, publics):
     if result['result'] == 'RULED_OUT_MEMBER':
         return True
     if (result['result'] != 'NO_COMPLETE_MATCH' or not result.get('control_object_hex')
-            or len(publics) != 1):
+            or not publics):
         return False
     import mapsym
     import ne
@@ -155,16 +155,23 @@ def refuted_unit_control(result, segment, publics):
         return False
     module = omf.parse(obj)
     code = [s for s in module['segments'] if s['class'] == 'CODE' and s['length']]
-    exports = [p for p in module['publics'] if not p.get('local')]
-    if (len(code) != 1 or code[0]['name'] != segment or len(exports) != 1
-            or exports[0]['name'] != publics[0] or exports[0]['segment'] != code[0]['index']
+    exports = sorted((p for p in module['publics'] if not p.get('local')), key=lambda p: p['offset'])
+    if (len(code) != 1 or code[0]['name'] != segment
+            or [p['name'] for p in exports] != list(publics)
+            or any(p['segment'] != code[0]['index'] for p in exports)
             or exports[0]['offset'] or not code[0]['initialized_ranges']):
         return False
     symbols = mapsym.parse(fixture('SIMANTW.SYM'))
-    hits = [(s, p['offset']) for s in symbols['segments'] for p in s['symbols'] if p['name'] == publics[0]]
-    if len(hits) != 1 or hits[0][0]['name'] != segment:
+    bases = set()
+    for entry in exports:
+        hits = [(s, p['offset']) for s in symbols['segments'] for p in s['symbols'] if p['name'] == entry['name']]
+        if len(hits) != 1 or hits[0][0]['name'] != segment:
+            return False
+        group, offset = hits[0]
+        bases.add((group['number'], offset - entry['offset']))
+    if len(bases) != 1:
         return False
-    group, base = hits[0]
+    (_, base), = bases
     raw = fixture('SIMANTW.EXE')
     original = ne.parse(raw)['segments'][group['number'] - 1]
     first, end = code[0]['initialized_ranges'][0]

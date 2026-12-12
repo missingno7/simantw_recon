@@ -346,9 +346,11 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
     import ownership_transfer as transfer
     if correct_scaffold and write:
         raise FormatError('scaffold correction is an isolated baseline check only')
-    cuts, approvals = transfer.checked_transfers(
-        recovery.get('unit_transfers', []), manifest, recovery,
-        lambda m: regenerate(m, raw, image, symbols, imports))
+    records = recovery.get('unit_transfers', [])
+    involved = {rec[k] for rec in records for k in ('donor', 'receiver')}
+    measured = {}
+    initialized = []
+    cuts = {}
     seen = {}
     objects = [(row['object'], 'C', row['symbol']) for row in manifest['game_objects']] + \
               [(row['object'], 'RUNTIME', row['member']) for row in manifest['runtime_objects']]
@@ -380,6 +382,22 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
             row = next(r for r in manifest['game_objects'] if r['object'] == path)
             cuts[digest] = transfer.scaffold_correction(
                 row, recovery['targets'][label], module, comparison, image, symbols)
+        # Defer placement until both sides of every transfer have passed the
+        # normal member gate. Never regenerate a second, possibly different,
+        # set of witnesses for ownership. Keep manifest order for conflicts.
+        if digest in involved:
+            measured[digest] = module, comparison, placed
+        initialized.append((digest, path, o, placed))
+
+    approvals = {}
+    try:
+        trims, approvals = transfer.checked_transfers(records, manifest, recovery, measured)
+        cuts.update(trims)
+    except FormatError as exc:
+        # Without a verified transfer there is no authority to trim. Report
+        # both the failed proof and any resulting byte or ownership errors.
+        problems.append('ownership transfer: ' + str(exc))
+    for digest, path, o, placed in initialized:
         trim = cuts.get(digest, ())
         stand_in = scaffold_data.get(path, ())
         for (segment, offset), (byte, is_chain) in placed.items():

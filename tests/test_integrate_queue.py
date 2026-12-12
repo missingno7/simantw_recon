@@ -72,6 +72,13 @@ class NegativeControl(unittest.TestCase):
              patch('mapsym.parse', return_value=sym), patch('omf.parse', return_value=module), \
              patch('ne.parse', return_value=image):
             self.assertTrue(rejected())
+            with patch.dict(module, publics=[dict(name='_g', segment=1, offset=4), *module['publics']]):
+                second = dict(name='_g', offset=4)
+                sym['segments'][0]['symbols'].append(second)
+                self.assertFalse(rejected())
+                self.assertTrue(compiler_profiles.refuted_unit_control(result, 'CODE', ['_f', '_g']))
+                second['offset'] += 1
+                self.assertFalse(compiler_profiles.refuted_unit_control(result, 'CODE', ['_f', '_g']))
             self.assertFalse(rejected(control_object_hex=''))
             self.assertFalse(rejected(dosbox_sha256='wrong'))
             self.assertFalse(rejected(result='COMPARISON_ERROR'))

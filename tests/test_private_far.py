@@ -54,6 +54,40 @@ class Placement(unittest.TestCase):
     def compare(self):
         return library_match.compare_member(self.module, self.raw, self.image, self.sym, {})
 
+    def anchor_table(self):
+        self.module['publics'].append(dict(name='_versionStr', segment=3, offset=2))
+        self.sym['segments'][7]['symbols'].append(dict(name='_versionStr', offset=18))
+
+    def test_public_dgroup_pointer(self):
+        self.anchor_table()
+        result = self.compare()
+        self.assertEqual(result['issues'], [])
+        self.assertEqual(result['fixups_equal'], 6)
+        self.assertNotIn('private_far_evidence', result)
+
+    def test_public_pointer_needs_independent_words_and_anchor(self):
+        for name, change in [
+            ('wrong group', lambda: self.module['groups'][0].update(segments=[2])),
+            ('not at public', lambda: (self.module['publics'][-1].update(offset=1),
+                                       self.sym['segments'][7]['symbols'][-1].update(offset=17))),
+            ('self relative', lambda: self.module['fixups'][-1].update(self_relative=True)),
+            ('high word', lambda: self.module['segments'][2].update(data_hex='0000000001000000')),
+            ('low word', lambda: self.raw.__setitem__(7*64+18, 9)),
+            ('uninitialized target', lambda: self.module['segments'][3].update(initialized_ranges=[[1, 2]])),
+            ('missing', lambda: self.far.clear()),
+            ('additive', lambda: self.far[0].update(additive=True)),
+            ('selector', lambda: self.far[0]['target'].update(segment=9)),
+            ('selector offset', lambda: self.far[0]['target'].update(offset=1)),
+            ('duplicate', lambda: self.far.append(selector(20, 10))),
+            ('overlap', lambda: self.far.append(selector(17, 10))),
+            ('duplicate fixup', lambda: self.module['fixups'].append(fix(3, 2, 3, 4, True))),
+        ]:
+            with self.subTest(name=name):
+                self.setUp()
+                self.anchor_table()
+                change()
+                self.assertIn('ANY3_DATA unresolved/mismatched fixup at 0x2', self.compare()['issues'])
+
     def test_pointers_and_prefix(self):
         result = self.compare()
         self.assertEqual(result['issues'], [])

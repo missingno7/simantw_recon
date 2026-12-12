@@ -11,6 +11,27 @@ import integrate as intake
 import publication
 
 
+class ProjectionTests(unittest.TestCase):
+    def test_validate_replacement_and_propagate_failure(self):
+        import os
+        from common import read_json
+        with tempfile.TemporaryDirectory() as tmp, patch.object(intake, 'ROOT', Path(tmp)), \
+             patch.dict(os.environ, TMP=tmp), patch.object(intake, 'validate_stage') as gate:
+            root = Path(tmp)
+            with self.assertRaisesRegex(FormatError, 'isolated'):
+                intake.validate_projection({}, {}, {}, {})
+            gate.assert_not_called()
+            write_json(root / 'build/request.json', [{}])
+            result, ledger, manifest = dict(after={}), dict(unit_transfers=[{}]), dict(game_objects=[])
+            verified = dict(game=[], runtime=[], game_functions=1)
+            gate.side_effect = FormatError('validation failed')
+            with self.assertRaisesRegex(FormatError, 'validation failed'):
+                intake.validate_projection(result, ledger, manifest, verified)
+            gate.assert_called_once_with(result)
+            self.assertEqual([read_json(root / name) for name in publication.CORE],
+                             [ledger, manifest, verified, dict(game_functions=1)])
+
+
 class AssignmentTests(unittest.TestCase):
     def setUp(self):
         self.comp = dict(id='test:CAFE', segment='TEST_MODULE', publics=['_first', '_last'])

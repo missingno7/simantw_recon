@@ -440,6 +440,16 @@ def validate_stage(result):
             'validation totals differ from preflight')
 
 
+def validate_projection(result, staged, manifest, verified):
+    """Expose the verify-only receipts to the same full gate, in the disposable tree only."""
+    require((ROOT / 'build/request.json').is_file() and Path(os.environ.get('TMP', '')).resolve() == ROOT
+            and os.environ.get('TMP'), 'projection requires an isolated integration stage')
+    progress = {k: v for k, v in verified.items() if k not in ('game', 'runtime')}
+    for name, value in zip(publication.CORE, (staged, manifest, verified, progress), strict=True):
+        write_json(ROOT / name, value)
+    validate_stage(result)
+
+
 def stage():
     """Only run inside the disposable copy."""
     requests = [argparse.Namespace(**item) for item in read_json(ROOT / 'build/request.json')]
@@ -462,6 +472,11 @@ def stage():
                 and actual['superseded_recipes'] == proof['superseded_recipes'], 'published object or prior rows changed')
         validate_stage(result)
         result.update(provenance=promoted['provenance'], receipt_object=actual['receipt']['object'])
+    else:
+        import unit_transaction as tx
+        staged, replacement = tx.projected(read_json(ROOT / 'src/recovery.json'), manifest, [tx.trial(proof)])
+        verified = tx.verify(replacement, staged['targets'], publish=False)
+        validate_projection(result, staged, replacement, verified)
     write_json(ROOT / 'build/result.json', result)
 
 
@@ -544,11 +559,11 @@ def integrate(args):
         original = baseline()
         # Full validation invokes MSC 6 as well as MSC 7. The former cannot
         # open intermediates with a deeply nested absolute DOS TMP path.
-        scratch = ROOT / 'build' if args.publish else WORK
+        scratch = ROOT / 'build'
         with tempfile.TemporaryDirectory(dir=scratch, prefix='', ignore_cleanup_errors=True) as tmp:
             dest = Path(tmp)
             print('Preparing isolated snapshot for', components, file=sys.stderr, flush=True)
-            snapshot(dest, args.publish)
+            snapshot(dest, True)
             batch = []
             for request, (_, source, report, folder) in zip(requests, inputs):
                 (dest / folder).mkdir(parents=True)

@@ -94,15 +94,16 @@ class OwnershipTests(unittest.TestCase):
         manifest = dict(game_objects=[dict(symbol=k, identity=dict(sha256=k), object=k,
                                            receipt=dict(source='old.c')) for k in ('a', 'b')])
         recovery = dict(targets={'a': dict(source='old.c', comparison='data_member')})
-        def regen(mod):
-            if mod['segments']:
-                return dict(private_far_evidence=[dict(segment=8, base=1, zero_prefix=1)]), self.right
-            return {}, self.left
+        measured = {
+            'a': (dict(segments=[]), {}, self.left),
+            'b': (dict(segments=[dict(length=1, **{'class': 'CODE'})]),
+                  dict(private_far_evidence=[dict(segment=8, base=1, zero_prefix=1)]), self.right),
+        }
         def replay(records):
-            with patch.object(transfer, 'identity', side_effect=lambda path: dict(sha256=path.name)), \
-                 patch.object(Path, 'read_bytes', return_value=b''), \
-                 patch('omf.parse', side_effect=[dict(segments=[]), dict(segments=[{'class': 'CODE', 'length': 1}])]):
-                return transfer.checked_transfers(records, manifest, recovery, regen)
+            with patch.object(transfer, 'identity', side_effect=lambda path: dict(sha256=path.name)):
+                return transfer.checked_transfers(records, manifest, recovery, measured)
+        with patch.dict(measured, {}, clear=True), self.assertRaisesRegex(FormatError, 'incomplete member'):
+            replay([self.make()])
         cuts, allowed = replay([self.make()])
         self.assertEqual(cuts['a'], self.right.keys())
         self.assertEqual(allowed['b', 'a'], self.prefix | self.right.keys())
