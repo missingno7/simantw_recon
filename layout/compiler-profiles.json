@@ -1518,6 +1518,44 @@
       "components": [
         "antedit:7022"
       ]
+    },
+    "simone:3100-45AC": {
+      "publics": [
+        "_MakeMap",
+        "_MakeHousePatch",
+        "_FloorTiles",
+        "_CarpetFloorL",
+        "_MakeLint2",
+        "_CarpetFloorR",
+        "_MakeKitchenWall",
+        "_MakeSink",
+        "_TileFrame1",
+        "_TileFrame2",
+        "_MakeOutletV",
+        "_MakePlugV",
+        "_MakeOutletH",
+        "_MakePlugH",
+        "_MakeKnob",
+        "_MakePenny",
+        "_MakeClip",
+        "_FillMap",
+        "_FillMapLegs",
+        "_MakeYardPatch",
+        "_AddRocks",
+        "_AddRock5",
+        "_AddRock3"
+      ],
+      "segment": "SIMONE_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T13:49:28.897364+00:00",
+      "components": [
+        "simone:3100",
+        "simone:3120",
+        "simone:4334",
+        "simone:44EC",
+        "simone:45AC"
+      ]
     }
   },
   "assignments": [
@@ -1770,20 +1808,6 @@
       ],
       "reason": "/Og changes db_GetObjectSize from NO_COMPLETE_MATCH to STRONGLY_SUPPORTED_MEMBER, clears all four register-only differences, and makes all 68 compared literals and 7/7 fixups equal at the target size. This is the expected /Og register write-through effect; all ten admitted component members remained exact under og in source-copy search controls, with no refutation.",
       "reviewed": "2026-09-26T08:29:18.463004+00:00"
-    },
-    {
-      "id": "asg-simone-3120-ogi",
-      "context": "simone:3120",
-      "profile": "ogi",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/MakeOutletH.json",
-        "evidence/experiments/optimizer-profile/probes/MakeOutletV.json",
-        "evidence/experiments/optimizer-profile/probes/FillMap.json"
-      ],
-      "reason": "/Oi intrinsic generation inlines the memset row fills as target REP STOSB. The intrinsic variants improve MakeOutletH and MakeOutletV from 77/101 to 85/101 opcodes and FillMap from 30/40 to 36/39; all five admitted component members remained exact under ogi in source-copy search controls, and the target REP STOSB fingerprints justify ogi over og. No refutation applies.",
-      "reviewed": "2026-09-26T08:29:27.486125+00:00"
     },
     {
       "id": "asg-simant-010a-ogi",
@@ -2450,6 +2474,28 @@
         "antedit:7022": "baseline"
       },
       "reviewed": "2026-12-12T13:45:08.440525+00:00"
+    },
+    {
+      "id": "asg-simone-3100-45ac-unit",
+      "context": "simone:3100-45AC",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/simone_3100-45AC/RESULTS.json",
+        "evidence/experiments/units/simone_3100-45AC/REPORT.md",
+        "evidence/experiments/units/simone_3100-45AC/source.c"
+      ],
+      "reason": "Reconstruct map patches as one SIMONE_MODULE translation unit at 3100-4668 in original public order with the global MSC 7 profile.",
+      "previous_profiles": {
+        "simone:3100": "baseline",
+        "simone:3120": "ogi",
+        "simone:4334": "baseline",
+        "simone:44EC": "baseline",
+        "simone:45AC": "baseline"
+      },
+      "reviewed": "2026-12-12T13:49:28.897364+00:00",
+      "supersedes": "asg-simone-3120-ogi"
     }
   ],
   "refutations": [
