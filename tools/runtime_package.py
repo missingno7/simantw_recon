@@ -14,6 +14,7 @@ import ne
 import omf
 import publication
 import sdk_runtime
+import sdk_cdata
 from common import ROOT, FormatError, fixture, identity, read_json, relative, sha256, write_json
 from verify_recovery import verify
 
@@ -70,8 +71,12 @@ PLAN = {'clean': [('LLIBCW',
  'syserr': [('LLIBCW',
              188,
              'e69df544dd5695d067f6701d3784a3f6643e47c1c2be0d8f3a8618916e6355a9')]}
+PLAN['cdata'] = [('LLIBFPW', 8, sdk_cdata.FIXUPS)]
 RETIRE = {'messages': '__caption', 'syserr': '_sys_errlist'}
 GAINS = {'clean': 3134, 'returns': 521, 'messages': 651, 'syserr': 310, 'vectors': 65}
+
+
+GAINS['cdata'] = 8
 
 
 def require(ok, msg):
@@ -178,6 +183,17 @@ def stage(name):
     if name == 'messages':
         import sdk_messages
         sdk_messages.preserve_tail(audit, ledger, retired, new)
+    if name == 'cdata':
+        # The whole-image fold independently requires the original and new
+        # combine-6 proofs. Exclude only the verified common intersection
+        # from the gain and overlap calculation below.
+        old, = [r for r in prior_rows if r['identity']['sha256'] == sdk_cdata.CRT]
+        _, previous = image.regenerate(sdk_runtime.parse((ROOT / old['object']).read_bytes()),
+                                       raw, exe, symbols, imports)
+        common = previous.keys() & new.keys()
+        require(len(common) == 2 and all(previous[k] == new[k] == (0, False) for k in common),
+                'invalid CDATA common')
+        retired = {k:previous[k] for k in common}
     guard_chains(prior_rows, retired, new, raw, exe, symbols, imports)
     write_json(ROOT / CAT, cat)
     write_json(ROOT / MANIFEST, manifest)

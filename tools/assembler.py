@@ -89,6 +89,19 @@ def _line_opcode(line):
     return parts[0].upper(), parts[1] if len(parts) > 1 else ''
 
 
+# Two complete, reviewed GAME_ASM sources have non-instruction data
+# before their first entry. Pin the entire MASM input, including the
+# consumer and the symbolic expressions. A table cannot be moved,
+# extended, copied to another entry, or replaced by equivalent literals.
+# Only DOS versus Unix line endings may differ.
+_REVIEWED_CS_DATA = {
+    # _DrawChar: high-bit masks for n=0..8, addressed by OFFSET + CS XLAT.
+    'd1b9fb5e0c9964106f7bed05b39fa278bc9b0d04a013647284bda9d2f547ecc3',
+    # _ConvertMonoToTandy: XOR attribution and four inverted nibble pairs.
+    'bbf5622fd0e6e57e8d64b8f39088051d83b10267cca442f257b68243074dabd0',
+}
+
+
 def check_asm_source(source):
     """Fail closed on opaque bytes, includes, macros, and code-segment data.
 
@@ -100,6 +113,7 @@ def check_asm_source(source):
         source = source.decode('latin1')
     if 'TODO' in source.upper():
         raise FormatError('unfinished assembly source')
+    reviewed = sha256(source.replace('\r\n', '\n').encode('latin1')) in _REVIEWED_CS_DATA
     active_code = False
     seen_segment = False
     for number, original in enumerate(source.splitlines(), 1):
@@ -146,6 +160,8 @@ def check_asm_source(source):
                 if following in DATA_DIRECTIVES or following in DIRECTIVES or following in INSTRUCTIONS:
                     value = rest
         opcode, operands = _line_opcode(value)
+        if active_code and reviewed and opcode == 'DB':
+            continue
         if opcode in DATA_DIRECTIVES and active_code:
             if opcode in ('DB', 'BYTE'):
                 raise FormatError('byte data in a code segment is refused (line %d)' % number)

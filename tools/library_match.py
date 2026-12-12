@@ -518,6 +518,13 @@ def compare_member(m,raw,n,s,imports,allow_data=False):
                  %(m['segments'][si-1]['name'],', '.join('%s implies base %d:%04X'%(nm,sg,off&0xFFFF) for sg,off,nm in by)))
   else:placements[si]=aa[0][:2]
  if issues:return {'result':'RULED_OUT_MEMBER','issues':issues,'anchors':dict(anchors)}
+ import sdk_cdata
+ fp_common=m.get('sha256')==sdk_cdata.FIXUPS
+ if fp_common:
+  try:placements[3],imports=sdk_cdata.placement(m,_runtime_layout_modules(),raw,n,s,imports)
+  except FormatError as exc:
+   return dict(result='RULED_OUT_MEMBER',issues=[str(exc)],anchors=dict(anchors))
+  derived.append(3)
  vector_layout={}
  if m.get('sha256') in VECTORS:
   try:vector_layout=_sdk_vectors(m,raw,n,s,names,placements)
@@ -695,6 +702,11 @@ def compare_member(m,raw,n,s,imports,allow_data=False):
     if ok:
      covered.add(p)
      if f['target_method']==2:selectors_ok.add((f['target']['name'],target['segment']))
+   elif fp_common and si==3 and p==6:
+    ok=(frame_ok and target==dict(kind='absolute',offset=0x9876)
+        and f['target']['name']=='__fptaskdata' and w==4 and f['location_type']==3
+        and not f['self_relative'] and not add and candidate[p:p+4]==ref[p:p+4]==bytes(4))
+    why=sdk_cdata.TASK_RULE
    elif target and f['location_type']==3 and not f['self_relative'] and frame_ok and candidate[p+2:p+4]==b'\0\0':
     if p in rel and rel[p]['source_type']==3:
      ok=not rel[p]['additive'] and target==rel[p]['target'];why='NE pointer relocation'

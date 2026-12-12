@@ -23,6 +23,7 @@ HYBRID_EXACT only when it equals the oracle byte for byte; raw debt is explicit
 and is never recovery credit.
 """
 import sdk_runtime
+import sdk_cdata
 import re
 import argparse
 import json
@@ -361,6 +362,9 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
     if 'message_suffix' in recovery:
         import sdk_messages
         involved.update(sdk_messages.BUNDLE)
+    cdata = any(row.get('member_sha256') == sdk_cdata.FIXUPS for row in manifest['runtime_objects'])
+    if cdata:
+        involved.update(sdk_cdata.BUNDLE)
     measured = {}
     initialized = []
     cuts = {}
@@ -369,6 +373,9 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
               [(row['object'], 'RUNTIME', row['member']) for row in manifest['runtime_objects']]
     conflicts = Counter()
     member_ranges = []
+    import member_fill
+    fill_spans = []
+    fill_candidates = []
     far_bss_candidates = []
     far_bss_rejections = []
     for path, kind, label in objects:
@@ -388,6 +395,11 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
                 far_bss_candidates.append((o, owners[o]['label'], claims))
         except FormatError as exc:
             far_bss_rejections.append(dict(owner=owners[o]['label'], object=path, reason=str(exc)))
+        for part in comparison['contributions']:
+            base = part['original_offset']
+            fill_spans.append((part['original_segment'], base, base+part['length']))
+        for sg, a, b in member_fill.candidates(module, comparison, raw, image, symbols):
+            fill_candidates.append((o, sg, a, b))
         member_ranges.append((o, comparison.get('private_far_evidence', []), [
             {k: part[k] for k in ('original_segment', 'original_offset', 'initialized_ranges')}
             for part in comparison.get('contributions', [])]))
@@ -411,6 +423,12 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
             initialized.append(('caption-tail', '', add_owner('C', 'retained __caption suffix'), suffix))
         except FormatError as exc:
             problems.append('SDK caption exchange: ' + str(exc))
+
+    if cdata:
+        try:
+            cuts[sdk_cdata.FIXUPS] = sdk_cdata.fold(measured)
+        except FormatError as exc:
+            problems.append(str(exc))
 
     approvals = {}
     try:
@@ -473,6 +491,16 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
     except FormatError as exc:
         problems.append(str(exc))
 
+    # Occupied bytes include chain sites, prior private fill and transfers.
+    for o, sg, a, b in fill_candidates:
+        member_fill.check_exclusive(sg, a, b, fill_spans)
+        base = image['segments'][sg-1]['file_offset']
+        for pos in range(base+a, base+b):
+            if owner[pos] != -1:
+                raise FormatError('overlap in reviewed private data fill')
+            owner[pos] = o
+            hybrid[pos] = 0
+
     # Classify the remaining raw debt.
     code_symbol = {}
     for card in cards():
@@ -534,6 +562,7 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
                   file_bytes=size, owned=dict(C=totals['C'], RUNTIME=totals['RUNTIME'], RESOURCES=totals['RESOURCES'], LINK=totals['LINK']), debt=dict(sorted(lanes.items())),
                   debt_total=size - totals['C'] - totals['RUNTIME'] - totals['RESOURCES'] - totals['LINK'], code_segment_bytes=code_bytes,
                    objects=len(seen), problems=problems[:50], problem_count=len(problems), mismatched_bytes=len(mismatches),
+                   reviewed_fill_bytes=sum(b-a for _, sg, a, b in fill_candidates),
                    far_bss_owned_bytes=len(far_bss_claimed), far_bss_claim_rejections=far_bss_rejections[:50],
                   claim_conflicts=dict(bytes=sum(conflicts.values()), pairs=len(conflicts),
                                        top=[dict(objects=list(k), bytes=v) for k, v in sorted(conflicts.items(), key=lambda kv: -kv[1])[:5]],
