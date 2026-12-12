@@ -1451,6 +1451,39 @@
       "components": [
         "simtwo:78CA"
       ]
+    },
+    "simtwo:5A70-6DEC": {
+      "publics": [
+        "_InitSimVars",
+        "_RandWorld",
+        "_RandYard",
+        "_GenerateTutorial",
+        "_DigOutBNest",
+        "_DigOutRNest",
+        "_InitYelloAnt",
+        "_PlaceBlackQueen",
+        "_MakeBlkQueen",
+        "_PlaceRedQueen",
+        "_MakeRedQueen",
+        "_fracSIN",
+        "_fracCOS",
+        "_AddFood",
+        "_AddBlackAnts",
+        "_AddRedAnts",
+        "_GrabMap",
+        "_ClrArrays"
+      ],
+      "segment": "SIMTWO_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T13:40:32.876263+00:00",
+      "components": [
+        "simtwo:5A70",
+        "simtwo:5AB0",
+        "simtwo:6C5A",
+        "simtwo:6DAC",
+        "simtwo:6DEC"
+      ]
     }
   },
   "assignments": [
@@ -1514,19 +1547,6 @@
       ],
       "reason": "goStepNE and goStepSE reach full opcode alignment (103/103, 114/114) only under /Og (the far-address CSE into a stack temp reloaded via LES is /Og global CSE); the movement object simtwo:6EFE (55 shared-slot joins) shares one profile; its six admitted members are /Og-invariant",
       "reviewed": "2026-09-21T20:30:18.495550+00:00"
-    },
-    {
-      "id": "asg-simtwo-5ab0-og",
-      "context": "simtwo:5AB0",
-      "profile": "og",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/PlaceBlackQueen-131a724e0a.json",
-        "evidence/experiments/optimizer-profile/probes/PlaceRedQueen-2890ea06d8.json"
-      ],
-      "reason": "PlaceBlackQueen and PlaceRedQueen reach full opcode alignment with zero register differences (125/125 and 116/117, every non-fixup byte equal) only under /Og: their tunnel-loop range test repeats wobble + x and the update is x += wobble, and only global CSE folds the three occurrences into the AX temporary with an unused frame home that both targets show (enter 8 / enter 6); under the baseline profile the sum is recomputed (124/125, 115/119). DigOutRNest/DigOutBNest exact bodies (attempt06/attempt03) are og-invariant; the admitted members fracSIN, fracCOS and ExpAddFood are covered by the corpus invariance evidence. The nest-generation object simtwo:5AB0 shares one profile.",
-      "reviewed": "2026-09-21T20:33:49.818570+00:00"
     },
     {
       "id": "asg-simant1-2d4e-og-ob2",
@@ -2063,18 +2083,6 @@
       "reviewed": "2026-09-26T22:39:51.503945+00:00"
     },
     {
-      "id": "asg-simtwo-6c5a-og",
-      "context": "simtwo:6C5A",
-      "profile": "og",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/AddBlackAnts.json"
-      ],
-      "reason": "The preserved draft gains seven matched opcodes (51/60 to 58/59) under minimal og, and the sibling _AddRedAnts draft is unchanged. Admitted sources of the context (0) compile identically under og (supervisor check 2026-09-26).",
-      "reviewed": "2026-09-26T22:56:08.738371+00:00"
-    },
-    {
       "id": "asg-simant1-9306-og",
       "context": "simant1:9306",
       "profile": "og",
@@ -2239,20 +2247,6 @@
       "reviewed": "2026-09-29T21:03:43.893908+00:00"
     },
     {
-      "id": "asg-simtwo-6dac-og",
-      "context": "simtwo:6DAC",
-      "profile": "og",
-      "symbols": [
-        "_GrabMap"
-      ],
-      "strength": "STRICT",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/GrabMap.json"
-      ],
-      "reason": "MSC7-A allocator study: the draft is a strict exact member under og (minimal discriminating profile; baseline scores lower); every admitted member of the object compiles identically under baseline and og",
-      "reviewed": "2026-09-29T21:03:44.192901+00:00"
-    },
-    {
       "id": "asg-simone-56da-9c26-unit",
       "context": "simone:56DA-9C26",
       "profile": "unit",
@@ -2379,6 +2373,32 @@
         "simtwo:78CA": "baseline"
       },
       "reviewed": "2026-12-12T13:36:09.411043+00:00"
+    },
+    {
+      "id": "asg-simtwo-5a70-6dec-unit",
+      "context": "simtwo:5A70-6DEC",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/simtwo_5A70-6DEC/RESULTS.json",
+        "evidence/experiments/units/simtwo_5A70-6DEC/REPORT.md",
+        "evidence/experiments/units/simtwo_5A70-6DEC/source.c"
+      ],
+      "reason": "Reconstruct world generation as one SIMTWO_MODULE translation unit at 5A70-6EFE in original public order with the global MSC 7 profile.",
+      "previous_profiles": {
+        "simtwo:5A70": "baseline",
+        "simtwo:5AB0": "og",
+        "simtwo:6C5A": "og",
+        "simtwo:6DAC": "og",
+        "simtwo:6DEC": "baseline"
+      },
+      "reviewed": "2026-12-12T13:40:32.876263+00:00",
+      "supersedes": [
+        "asg-simtwo-5ab0-og",
+        "asg-simtwo-6c5a-og",
+        "asg-simtwo-6dac-og"
+      ]
     }
   ],
   "refutations": [
