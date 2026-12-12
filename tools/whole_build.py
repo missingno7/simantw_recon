@@ -95,7 +95,7 @@ def build_bound(work,manifest,inputs):
 FAR={'M39.OBJ':('GDI7_DATA',9,0x7220,10),'M67.OBJ':('FONT7_DATA',8,0x8e60,1328),
      'M40.OBJ':('BAR5_DATA',9,0x728a,0),'Mbar.OBJ':('BAR7_DATA',9,0x7260,42)}
 BAR={'_mainMenu':(9,0x7260),'_menus':(9,0x7262),'_popups':(9,0x7276)}
-TABLES={'M333.OBJ','M250.OBJ'}
+TABLES={'M200.OBJ','M250.OBJ'}
 
 
 def map_evidence(slot,m,names):
@@ -119,7 +119,7 @@ SAVE={'OPENDLG','_ChangeDirectory','_LoadGame','_UpdateListBox','_FileSelect','S
 NATURAL='0d0f7b7c5c93ec91a7d3ae772ad953a17281d27180b2e6f3ad1be6fb30253b7e'
 DIFF=[0xa2b7,*range(0xa2bb,0xa2c6)]
 BSS={'Mb5.OBJ':(0xcab0,4),'Mb73.OBJ':(0xcabc,14),'Mb74.OBJ':(0xcb66,6),
-     'Mb199.OBJ':(0xcb72,64),'Mb224.OBJ':(0xcbf4,12)}
+     'Mb224.OBJ':(0xcbf4,12)}
 RESTARTS={'M227.OBJ':['GetMyDis'],'M39.OBJ':['CopyBitmap2','CopyMonoBitmap']}
 
 
@@ -162,6 +162,7 @@ def map_check(text,symbols):
 
 def declarations(modules,found):
     reservations={}
+    owned={}
     cursor=0xca60
     spans={9:[],10:[]}
     commons={}
@@ -171,6 +172,9 @@ def declarations(modules,found):
                 if key in BSS:
                     require((cursor,s['length'])==BSS[key],'moved BSS reservation')
                     reservations[key]=[10,cursor,cursor+s['length']]
+                if key=='M199.OBJ':
+                    require((cursor,s['length'])==(0xcb72,128),'moved NetBIOS buffers')
+                    owned[key]=[10,cursor,cursor+s['length']]
                 cursor=(cursor+s['length']+1)&~1
         for c in m['commons']:
             name=c['name']
@@ -188,9 +192,9 @@ def declarations(modules,found):
     for ranges in spans.values():
         ordered=sorted(ranges)
         require(all(a[1]<=b[0] for a,b in zip(ordered,ordered[1:])),'overlapping communal')
-    require(cursor==0xcc6e and reservations.keys()==BSS.keys() and len(commons)==434,
+    require(set(owned)=={'M199.OBJ'} and cursor==0xcc6e and reservations.keys()==BSS.keys() and len(commons)==434,
             'incomplete declaration order')
-    return dict(commons=commons,unattributed_static_bss=reservations)
+    return dict(commons=commons,owned_static_bss=owned,unattributed_static_bss=reservations)
 
 
 def check_save(c):
@@ -217,14 +221,35 @@ def check_save(c):
     return exact
 
 
+# Tentative definitions shared with the corresponding DOS code units.
+# LINK checks allocation in declarations(). Keep the full code proof too.
+CODE_COMMONS={
+    'M6.OBJ': {'_MeDis':2},
+    'M7.OBJ': {'_H_BHeal':128,'_H_RHeal':128,'_H_PDead':128,'_H_FoodA':128},
+    'M213.OBJ': {'_RxTab':100},
+    'M232.OBJ': {'_AntsEatenByLions':2},
+    'M233.OBJ': {'_SwarmCntR':2,'_BlkWarnHealth':2,'_Cycle':2,'_FoodR':2},
+}
+
+
+def check_code_commons(name,rows):
+    expected=CODE_COMMONS[name]
+    require(len(rows)==len(expected) and all(not c['local'] and c['kind']==97 for c in rows)
+            and {c['name']:c['count']*c['element_size'] for c in rows}==expected,
+            'changed code-unit commons '+name)
+
+
 def member_proofs(modules,inputs,env):
+    require(CODE_COMMONS.keys()<=inputs.keys(),'missing code-unit commons')
     import library_match
     proofs={}
     for name,r in inputs.items():
         m=modules[name]
         slot=name if name in TABLES.union(FAR) else None
         c=library_match.compare_member(m,*env,allow_data=True,whole_slot=slot)
-        if name in BSS or m['commons']:
+        if name in CODE_COMMONS:
+            check_code_commons(name,m['commons'])
+        elif name in BSS or m['commons']:
             require(not c and not m['publics'] and not m['fixups'] and not any(
                 s['length'] and s['name']!='_BSS' for s in m['segments']),'nonempty reservation')
             proofs[name]=dict(result='MAP_RESERVATION' if name in BSS else 'MAP_COMDEF')

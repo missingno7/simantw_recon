@@ -174,36 +174,35 @@ unsigned char far NbListen(char far *name, char far *call_name,
     return ncb[2];
 }
 
-extern unsigned char near edata[];
-extern char near left_wedge[];
 unsigned int far NbPostListen(char far *name, char far *call_name,
                       unsigned char session, unsigned char number,
                       void far *buffer)
 {
+    static unsigned char near ncb[64];
 
-    memset(edata + 0x112, 0, 0x40);
-    edata[0x112] = 0x91;
+    memset(ncb, 0, sizeof ncb);
+    ncb[0] = 0x91;
 
-    CopyName((char far *)(edata + 0x11c), call_name);
+    CopyName((char far *)(ncb + 0xa), call_name);
 
-    CopyName((char far *)(edata + 0x12c), name);
+    CopyName((char far *)(ncb + 0x1a), name);
 
-    edata[0x13c] = session;
-    edata[0x13d] = number;
-    *(void far * far *)(edata + 0x13e) = buffer;
-    NetBios((void far *)(edata + 0x112));
+    ncb[0x2a] = session;
+    ncb[0x2b] = number;
+    *(void far * far *)(ncb + 0x2c) = buffer;
+    NetBios(ncb);
     DebugWinPrintf("NetBIOS: PostListen(%s).\n",
-                   (char far *)(edata + 0x11c));
+                   (char far *)(ncb + 0xa));
 
-    if (edata[0x113] < 0x50)
-        DebugWinPrintf(nbImmediateFormatLow, edata[0x113],
-                       (char far *)NB_RETCODE[edata[0x113]]);
-    else if (edata[0x113] < 0xf0)
-        DebugWinPrintf(nbImmediateAdapter, edata[0x113]);
+    if (ncb[1] < 0x50)
+        DebugWinPrintf(nbImmediateFormatLow, ncb[1],
+                       (char far *)NB_RETCODE[ncb[1]]);
+    else if (ncb[1] < 0xf0)
+        DebugWinPrintf(nbImmediateAdapter, ncb[1]);
     else
-        DebugWinPrintf(nbImmediateFormatHigh, edata[0x113],
-                       (char far *)NB_RETCODE[edata[0x113] - 0xa0]);
-    return edata[0x113];
+        DebugWinPrintf(nbImmediateFormatHigh, ncb[1],
+                       (char far *)NB_RETCODE[ncb[1] - 0xa0]);
+    return ncb[1];
 }
 
 void far NbDeleteName(char far *name)

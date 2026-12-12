@@ -1,7 +1,6 @@
 /*
- * PACK population histories and simulation coordinates.  The four health/death
- * series are 64-word arrays; named map positions are two-coordinate records,
- * and timing/expiration counters retain 32-bit widths.
+ * PACK simulation coordinates and counters. Named map positions hold two
+ * coordinates. The health and death series are defined with history in M7.
  */
 struct BitmapSize {
     int width;
@@ -21,9 +20,7 @@ int far TileMassXR;
 struct MapPoint far LastFightPnt;
 struct MapPoint far BMapPnt;
 int far LessonTemp;
-int far H_BHeal[64];
 struct MapPoint far AMapPnt;
-int far H_PDead[64];
 int far EggBalloonIndex;
 int far DdPtr;
 int far SimAntClientNum;

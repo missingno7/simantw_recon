@@ -384,7 +384,7 @@ extern int far MeGoalX;
 extern int far MeLastY;
 extern int far MeGoalY;
 extern int near MeLocY;
-extern int far MeDis;
+int far MeDis;
 extern int far MePrevDis;
 extern int far MeSteps;
 extern int far MeCrazyCnt;

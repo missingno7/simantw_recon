@@ -668,12 +668,13 @@ def compare_member(m,raw,n,s,imports,allow_data=False,*,whole_slot=None):
    # Pinned R4 tables. The anchor must be public and the resolved
    # address in DGROUP. Still require the ordinary offset AND an original
    # selector site or pointer relocation with the correct target below.
-   if (whole_slot in ('M333.OBJ','M250.OBJ') and group and group['name']=='DGROUP'
+   if (whole_slot in ('M200.OBJ','M250.OBJ') and group and group['name']=='DGROUP'
        and f['location_type']==3 and f['width']==4 and not f['self_relative']
        and f['frame_method']==1 and f['target_method']==0 and f['target_index']==si
        and si in group['segments'] and anchors.get(si) and ss['name']=='_DATA'
        and sg==10 and target and target['kind']=='internal' and target['segment']==10
-       and 0<=target['offset']<n['segments'][9]['logical_size']):
+       and 0<=target['offset']<n['segments'][9]['logical_size']
+       and any(a<=target['offset']-placements[si][1]<b for a,b in ss['initialized_ranges'])):
     frame_ok=True
    if f['location_type']==3 and group and _syserr_pointer(m,n,anchors,placements,f,group,target,add):
     frame_ok=True

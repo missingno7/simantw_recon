@@ -81,33 +81,31 @@ extern void far * far MaLock(Handle);
 extern void far MaUnlock(Handle);
 extern Handle __based(__segname("PACK")) theDDEDataH;
 
-/* The public commandStr table is already admitted separately.
- * Its 19 far pointers refer to the strings below in order. */
-extern char far * near commandStr[19];
+char far * near commandStr[] = {
+    "RbNull",
+    "RbCreate",
+    "RbOpen",
+    "RbClose",
+    "RbAdd",
+    "RbSetType",
+    "RbGetData",
+    "RbGetRecordData",
+    "RbGetType",
+    "RbCreateSortedIndex",
+    "RbShow",
+    "RbDump",
+    "RbAddRecord",
+    "RbSearchSorted",
+    "RbFindFirstRecord",
+    "RbFindLastRecord",
+    "RbFindNextRecord",
+    "RbFindPrevRecord",
+    "RbFindEmptyRecord"
+};
+
 static int near initiating = 0;
 static Handle near server = 0;
 static Handle near client = 0;
-
-static char near commandNames[] =
-    "RbNull\0"
-    "RbCreate\0"
-    "RbOpen\0"
-    "RbClose\0"
-    "RbAdd\0"
-    "RbSetType\0"
-    "RbGetData\0"
-    "RbGetRecordData\0"
-    "RbGetType\0"
-    "RbCreateSortedIndex\0"
-    "RbShow\0"
-    "RbDump\0"
-    "RbAddRecord\0"
-    "RbSearchSorted\0"
-    "RbFindFirstRecord\0"
-    "RbFindLastRecord\0"
-    "RbFindNextRecord\0"
-    "RbFindPrevRecord\0"
-    "RbFindEmptyRecord";
 
 long far pascal __export GTCLIENTWNDPROC(Handle hwnd, unsigned message,
                                          unsigned wParam, long lParam)
