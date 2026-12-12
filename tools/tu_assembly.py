@@ -1687,7 +1687,7 @@ def build_unit(component_id, members=None, layout='preambles-first', overrides=N
             raise FormatError('unit source must be a repository file')
         text = path.read_text(encoding='latin1')
         for m in members:
-            if not re.search(r'\b' + re.escape(m.lstrip('_')) + r'\s*\(', text):
+            if not re.search(r'\b' + re.escape(m.removeprefix('_')) + r'\s*\(', text):
                 raise FormatError('unit source does not define ' + m)
         import compiler_profiles
         names = {compiler_profiles.resolve(m)['name'] for m in members}

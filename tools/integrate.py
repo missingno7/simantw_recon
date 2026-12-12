@@ -91,8 +91,15 @@ def control(source, segment, parent, extra, negative=False, allow_neutral=False)
             and result['object_sha256'] == identity(path.parent / 'OUTPUT.OBJ')['sha256'], 'control identity mismatch')
     print(parent, label, verdict, result['code_bytes'], result['object_sha256'], file=sys.stderr, flush=True)
     if negative and not (allow_neutral and verdict in profiles.GOOD):
-        require(run.returncode == 1 and verdict == 'RULED_OUT_MEMBER',
-                'negative control must be RULED_OUT_MEMBER, got ' + verdict)
+        rejected = verdict == 'RULED_OUT_MEMBER'
+        if allow_neutral and verdict == 'NO_COMPLETE_MATCH':
+            result['control_object_hex'] = (path.parent / 'OUTPUT.OBJ').read_bytes().hex()
+            rejected = profiles.refuted_unit_control(
+                dict(result=verdict, control_object_hex=result['control_object_hex'],
+                     dosbox_sha256=result['object_sha256'], c2_emu_sha256=result['object_sha256']),
+                segment, [row['name'] for row in result['rows']])
+        require(run.returncode == 1 and rejected,
+                'negative control needs a proved contradiction, got ' + verdict)
     else:
         require(run.returncode == 0 and verdict in profiles.GOOD and not comparison['issues']
                 and not comparison.get('scaffold_segments') and not comparison.get('helper_stand_in_calls'),
@@ -131,6 +138,10 @@ def record_trial(folder, comp, parent, extra, previous=None):
                                               for c in comparison.get('contributions', [])],
                                **{k: comparison.get(k) for k in ('result', 'issues', 'literal_equal',
                                   'literal_compared', 'fixups_equal', 'fixups_total', 'placements')})
+        if 'control_object_hex' in result:
+            settings[label]['control_object_hex'] = result['control_object_hex']
+        if comparison.get('private_far_evidence'):
+            settings[label]['private_far_evidence'] = comparison['private_far_evidence']
         for function, row in zip(functions, result['rows']):
             exact = (comparison['result'] in profiles.GOOD and 'error' not in row
                      and row['target'] is not None and row['delta'] == 0 and not row['changed'])
@@ -256,6 +267,21 @@ def totals(targets, report):
                 debt=report['debt_total'], conflicts=report['claim_conflicts']['bytes'], image=report['status'])
 
 
+def retained_zero_owners(claims, retained):
+    """Only discard redundant reservations fully covered by retained initialized proofs."""
+    owners = {}
+    for path, placed in retained:
+        for key in claims.keys() & placed.keys():
+            require(claims[key] == 0 and placed[key] == (0, False),
+                    'retained proof is not an initialized zero at %04X:%04X' % key)
+            require(key not in owners, 'ambiguous retained zero at %04X:%04X' % key)
+            owners[key] = path
+    missing = claims.keys() - owners.keys()
+    if missing:
+        raise FormatError('private FAR_DATA lacks retained initialized proof at %04X:%04X' % min(missing))
+    return {'%04X:%04X' % key: path for key, path in sorted(owners.items())}
+
+
 def preflight(spec, proof, winner, manifest):
     current = recipes()
     old = prior_recipes(current, spec['members'])
@@ -276,20 +302,31 @@ def preflight(spec, proof, winner, manifest):
     imports = library_match.import_symbols(ROOT / 'toolchain/sdk300/WLIB/LIBW.LIB')
     scaffolds = image.scaffold_ranges(manifest)
 
-    def positions(row):
+    def regenerate(row):
         path = ROOT / row['object']
         require(identity(path) == row['identity'], 'object drift ' + str(path))
         module = omf.parse(path.read_bytes())
         comparison, placed = image.regenerate(module, raw, exe, symbols, imports)
-        require(not image.far_bss_claims(module, comparison, raw, exe, symbols),
-                'private FAR_DATA requires separate ownership review: ' + row['object'])
+        return module, comparison, placed
+
+    retained = {}
+    def positions(row, retiring=False):
+        module, comparison, placed = regenerate(row)
+        claims = image.far_bss_claims(module, comparison, raw, exe, symbols)
+        if claims:
+            require(retiring, 'new private FAR_DATA requires separate ownership review: ' + row['object'])
+            # Image credits initialized bytes first. A private reservation
+            # already covered in full by kept game objects never earned credit.
+            distinct = {r['identity']['sha256']: r for r in kept}
+            retained[row['object']] = retained_zero_owners(
+                claims, ((r['object'], regenerate(r)[2]) for r in distinct.values()))
         gaps = scaffolds.get(row['object'], ())
         return {k: v for k, v in placed.items() if k[0] != 10 or not any(a <= k[1] < b for a, b in gaps)}
 
     prior = {}
     objects = {row['identity']['sha256']: row for row in removed}
     for row in objects.values():
-        for key, value in positions(row).items():
+        for key, value in positions(row, retiring=True).items():
             require(prior.setdefault(key, value) == value, 'prior owners disagree at %04X:%04X' % key)
     new = dict(object=receipt['object'], identity=receipt['object_identity'], receipt=receipt)
     candidate = positions(new)
@@ -313,7 +350,8 @@ def preflight(spec, proof, winner, manifest):
     after = image.build(write=False, debt=True, manifest=replacement)
     check_ranges(prior, candidate, exe, before, after)
     return dict(before=totals(current, before), after=totals({**current, **proof['targets']}, after),
-                replaced=len(old), old_objects=len(objects), initialized=[len(prior), len(candidate)])
+                replaced=len(old), old_objects=len(objects), initialized=[len(prior), len(candidate)],
+                retained_zero_owners=retained)
 
 
 def promote(args, unit, verify_only):

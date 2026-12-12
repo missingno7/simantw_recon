@@ -347,6 +347,7 @@ def build(debt=False, manifest=None, write=True, recovery=None):
     objects = [(row['object'], 'C', row['symbol']) for row in manifest['game_objects']] + \
               [(row['object'], 'RUNTIME', row['member']) for row in manifest['runtime_objects']]
     conflicts = Counter()
+    member_ranges = []
     far_bss_candidates = []
     far_bss_rejections = []
     for path, kind, label in objects:
@@ -366,6 +367,9 @@ def build(debt=False, manifest=None, write=True, recovery=None):
                 far_bss_candidates.append((o, owners[o]['label'], claims))
         except FormatError as exc:
             far_bss_rejections.append(dict(owner=owners[o]['label'], object=path, reason=str(exc)))
+        member_ranges.append((o, comparison.get('private_far_evidence', []), [
+            {k: part[k] for k in ('original_segment', 'original_offset', 'initialized_ranges')}
+            for part in comparison.get('contributions', [])]))
         stand_in = scaffold_data.get(path, ())
         for (segment, offset), (byte, is_chain) in placed.items():
             if segment == 10 and any(lo <= offset < hi for lo, hi in stand_in):
@@ -407,6 +411,12 @@ def build(debt=False, manifest=None, write=True, recovery=None):
             at = image['segments'][segment - 1]['file_offset'] + offset
             owner[at] = o; hybrid[at] = byte
             far_bss_claimed[(segment, offset)] = o
+
+    import private_far
+    try:
+        private_far.check_owners(member_ranges, far_bss_claimed)
+    except FormatError as exc:
+        problems.append(str(exc))
 
     # Classify the remaining raw debt.
     code_symbol = {}

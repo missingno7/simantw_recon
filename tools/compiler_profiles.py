@@ -134,6 +134,51 @@ def unit_context(first, through=None):
     return dict(id=cid, components=selected, segment=segment, publics=publics)
 
 
+def refuted_unit_control(result, segment, publics):
+    """Prove a negative even for a single public (no second anchor to disagree).
+
+    NO_COMPLETE_MATCH alone is inconclusive. Require an authenticated object
+    and a literal contradiction at the start of publicly anchored code before
+    any fixup, possible LINK translation, hole or loader field. Replay the
+    same proof when validating the catalogue. Never use diagnostic scores.
+    """
+    if result['result'] == 'RULED_OUT_MEMBER':
+        return True
+    if (result['result'] != 'NO_COMPLETE_MATCH' or not result.get('control_object_hex')
+            or len(publics) != 1):
+        return False
+    import mapsym
+    import ne
+    import omf
+    obj = bytes.fromhex(result['control_object_hex'])
+    if sha256(obj) != result['dosbox_sha256'] or sha256(obj) != result['c2_emu_sha256']:
+        return False
+    module = omf.parse(obj)
+    code = [s for s in module['segments'] if s['class'] == 'CODE' and s['length']]
+    exports = [p for p in module['publics'] if not p.get('local')]
+    if (len(code) != 1 or code[0]['name'] != segment or len(exports) != 1
+            or exports[0]['name'] != publics[0] or exports[0]['segment'] != code[0]['index']
+            or exports[0]['offset'] or not code[0]['initialized_ranges']):
+        return False
+    symbols = mapsym.parse(fixture('SIMANTW.SYM'))
+    hits = [(s, p['offset']) for s in symbols['segments'] for p in s['symbols'] if p['name'] == publics[0]]
+    if len(hits) != 1 or hits[0][0]['name'] != segment:
+        return False
+    group, base = hits[0]
+    raw = fixture('SIMANTW.EXE')
+    original = ne.parse(raw)['segments'][group['number'] - 1]
+    first, end = code[0]['initialized_ranges'][0]
+    # Restrict the witness to the four entry bytes, with no possible opcode
+    # rewrite from a following far call/jump or any intersecting relocation.
+    if (first or end < 4 or base + 4 > original['logical_size'] or original['kind'] != 'CODE'
+            or any(f['segment'] == code[0]['index'] and f['offset'] <= 4 for f in module['fixups'])
+            or any(q < base + 4 and q + r['width'] > base for r in original['relocations'] for q in r['sites'])):
+        return False
+    at = original['file_offset'] + base
+    return bytes.fromhex(code[0]['data_hex'])[:4] != raw[at:at+4]
+
+
+
 def _check_unit_trial(cat, assignment, context, record):
     """A global profile may tie an older command, but never hide a failed check."""
     previous = assignment['previous_profiles']
@@ -151,7 +196,8 @@ def _check_unit_trial(cat, assignment, context, record):
         if (result['flags'] != profile_flags(name, context['segment'], cat)
                 or not re.fullmatch('[a-f0-9]{64}', result['dosbox_sha256'])
                 or result['dosbox_sha256'] != result['c2_emu_sha256'] or result['outcome'] != outcome
-                or (not good and (name == 'unit' or result['result'] != 'RULED_OUT_MEMBER'))
+                or (not good and (name == 'unit' or not refuted_unit_control(
+                    result, scope['segment'], scope['publics'])))
                 or (good and result['issues'])
                 or any(f['settings'][name]['exact'] is not good for f in record['functions'])):
             raise FormatError('invalid whole-unit result for ' + name)

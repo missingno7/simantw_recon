@@ -395,6 +395,20 @@ def compare_member(m,raw,n,s,imports,allow_data=False):
  for si,poss in pending.items():
   if len(poss)==1:placements[si]=next(iter(poss));derived.append(si)
   else:issues.append('conflicting private placement constraints '+m['segments'][si-1]['name'])
+ # Generated far segment names have no MAPSYM counterpart. Derive a
+ # placement only after the independent DGROUP pass has solved the pool.
+ far_evidence=[]
+ for ss in m['segments']:
+  si=ss['index']
+  if (ss['class']!='FAR_DATA' or not ss['length'] or si in placements or
+      any(seg['name']==ss['name'] for seg in s['segments'])):continue
+  import private_far
+  try:
+   evidence=private_far.infer(m,ss,raw,n,s,placements,anchors)
+  except FormatError as exc:
+   issues.append(str(exc));continue
+  placements[si]=(evidence['segment'],evidence['base'])
+  derived.append(si);far_evidence.append(evidence)
  link_placements,link_evidence,link_issues=_link_order_placements(m,names,placements,raw,n,s,imports)
  for si,position in link_placements.items():
   if si in placements:
@@ -470,6 +484,12 @@ def compare_member(m,raw,n,s,imports,allow_data=False):
    # original DGROUP segment.
    group=m['groups'][f['frame_index']-1] if f['frame_method']==1 and f['frame_index'] and f['frame_index']<=len(m['groups']) else None
    if (group and group['name']=='DGROUP' and f['location_type']==2 and f['target_method']==0 and f['target_index'] in group['segments']
+       and target and target['kind']=='internal' and target['segment']==10):
+    frame_ok=True
+   # MSC emits F1/T0 16:16 DGROUP pointers in this private far table.
+   # The table grammar and NE selector sites were checked independently.
+   if (any(row['segment_index']==si for row in far_evidence) and group and group['name']=='DGROUP'
+       and f['location_type']==3 and f['target_method']==0 and f['target_index'] in group['segments']
        and target and target['kind']=='internal' and target['segment']==10):
     frame_ok=True
    if stand_in is not None:
@@ -593,6 +613,7 @@ def compare_member(m,raw,n,s,imports,allow_data=False):
   # Recount after the pairing pass: unpaired offsets lose their masked bytes.
   fixequal=sum(r['equal'] for name,si,fixrows,far_offsets,mask in pending_far_offsets for r in fixrows)
  return {'result':'STRONGLY_SUPPORTED_MEMBER' if not issues and (derived or link_evidence or helper_calls) else 'CONFIRMED_MEMBER' if not issues else 'NO_COMPLETE_MATCH',
+  **({'private_far_evidence':far_evidence} if far_evidence else {}),
   'issues':issues,'placements':{str(k):list(v) for k,v in placements.items()},'private_constraint_placements':derived,'link_order_placements':link_evidence,'anchors':dict(anchors),'contributions':details,
   'literal_compared':total,'literal_equal':equal,'fixups_equal':fixequal,'fixups_total':len(m['fixups']),
   'publics':[p['name'] for p in m['publics']],'scaffold_segments':scaffold,'helper_stand_in_calls':[call for call,rows,index in helper_calls]}
