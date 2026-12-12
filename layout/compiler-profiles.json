@@ -1238,6 +1238,83 @@
       "source": "evidence/topology/build-topology.json",
       "basis": "Same-object component (shared selector pool / private data / contiguity)",
       "recorded": "2026-09-29T21:03:44.192396+00:00"
+    },
+    "simone:56DA-9C26": {
+      "publics": [
+        "_IsValidLocation",
+        "_IsYellowAnt",
+        "_GetAntIndex",
+        "_SetAntIndex",
+        "_FindLifeIndex",
+        "_FindAntIndex",
+        "_IsClear3x3",
+        "_IsClearTile",
+        "_AddAntToList",
+        "_SetLife",
+        "_IsThisEgg",
+        "_IsThisGrass",
+        "_IsThisFood",
+        "_IsThisPebble",
+        "_IsItNFood",
+        "_IsItFoodAt",
+        "_GetLife",
+        "_GetMap",
+        "_SetMap",
+        "_ClearLife",
+        "_ClearMyLife",
+        "_SetQueenTail",
+        "_SetMyLife",
+        "_MoveMyLife",
+        "_DoMapUpdateDraw",
+        "_DoEditAndMapUpdateDraw",
+        "_TargetAnt",
+        "_EndTargetMode",
+        "_StartLifeTransfer",
+        "_EndLifeTransferMode",
+        "_ExchangeLives",
+        "_DoLifeExchange",
+        "_DropMyFood",
+        "_DropPebble",
+        "_DropMyRock",
+        "_DropMyEgg",
+        "_PickupMyRock",
+        "_FindEggAt",
+        "_FindLifeAt",
+        "_SetMyHealth",
+        "_EatMyFood",
+        "_PickupMyEgg",
+        "_PickupMyFood",
+        "_DropMyObject",
+        "_PickupMyObject",
+        "_TileCanBeMovedOn",
+        "_IsNotBarrier",
+        "_IsNotObstacle",
+        "_IsItDigable",
+        "_IsItYellow",
+        "_IsLessThanHole",
+        "_IsSamePlane",
+        "_IsLiftable",
+        "_TryMyDropOrLift",
+        "_IsItAHole",
+        "_IsValidA",
+        "_IsValidB"
+      ],
+      "segment": "SIMONE_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T12:53:26.456094+00:00",
+      "components": [
+        "simone:56DA",
+        "simone:5720",
+        "simone:573C",
+        "simone:584A",
+        "simone:5922",
+        "simone:59FC",
+        "simone:5AD2",
+        "simone:9B4A",
+        "simone:9C02",
+        "simone:9C26"
+      ]
     }
   },
   "assignments": [
@@ -1380,18 +1457,6 @@
       ],
       "reason": "AntMenu natural source (far MeMode global, selection translated in place through cmd) aligns 83/83 opcodes at the target size 232 bytes under og/og-ga/ogi versus 76/83 (226 bytes) under baseline/ga; the only remaining difference is the frame immediate (ENTER 8,0 vs 4,0: one extra untouched 4-byte home). og is the minimal profile explaining the &MeMode frame home + LES reloads and the cross-jumped win_DoProxMenu call site.",
       "reviewed": "2026-09-21T22:00:45.780106+00:00"
-    },
-    {
-      "id": "asg-simone-5ad2-og",
-      "context": "simone:5AD2",
-      "profile": "og",
-      "symbols": [],
-      "strength": "STRICT",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/MoveMyLife-f66a8c0d06.json"
-      ],
-      "reason": "MoveMyLife reaches STRONGLY_SUPPORTED_MEMBER only under /Og (probe: baseline keeps the defaulted plane in AX for the compare, /Og stores it to its frame home in both arms and compares memory, full opcode alignment 74/83 with only LINK far-call rewrites and fixups remaining); the IsClear3x3..TryMyDropOrLift terrain/life object (simone:5AD2-9C4A, one shared selector pool) shares one profile; admitted members (GetMap, IsThisEgg, IsThisPebble, IsNotBarrier, IsLessThanHole, IsSamePlane, DoMapUpdateDraw, EndTargetMode, EndLifeTransferMode, IsLiftable) are profile-invariant (IsLiftable probe: identical CONFIRMED_MEMBER under every catalog profile)",
-      "reviewed": "2026-09-21T22:03:21.831872+00:00"
     },
     {
       "id": "asg-simant1-0000-og-ob2",
@@ -2100,6 +2165,33 @@
       ],
       "reason": "MSC7-A allocator study: the draft is a strict exact member under og (minimal discriminating profile; baseline scores lower); every admitted member of the object compiles identically under baseline and og",
       "reviewed": "2026-09-29T21:03:44.192901+00:00"
+    },
+    {
+      "id": "asg-simone-56da-9c26-unit",
+      "context": "simone:56DA-9C26",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/simone_56DA-9C26/RESULTS.json",
+        "evidence/experiments/units/simone_56DA-9C26/REPORT.md",
+        "evidence/experiments/units/simone_56DA-9C26/source.c"
+      ],
+      "reason": "Replace the 57 contiguous life and tile publics, including the selector-free prefix and suffix, and their complete CONST pool under the measured whole-unit flags.",
+      "previous_profiles": {
+        "simone:56DA": "baseline",
+        "simone:5720": "baseline",
+        "simone:573C": "baseline",
+        "simone:584A": "baseline",
+        "simone:5922": "baseline",
+        "simone:59FC": "baseline",
+        "simone:5AD2": "og",
+        "simone:9B4A": "baseline",
+        "simone:9C02": "baseline",
+        "simone:9C26": "baseline"
+      },
+      "reviewed": "2026-12-12T12:53:26.456094+00:00",
+      "supersedes": "asg-simone-5ad2-og"
     }
   ],
   "refutations": [
