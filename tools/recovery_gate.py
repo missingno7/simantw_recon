@@ -10,6 +10,26 @@ from library_match import compare_member
 
 GOOD={'CONFIRMED_MEMBER','STRONGLY_SUPPORTED_MEMBER'}
 
+# Reviewed MASM members. LINK /PACKCODE puts these logical CODE segments
+# inside physical 4 (_TEXT). Only the exact OMF inputs qualify. Their
+# public anchors, extents, contributions and fixups still have to match.
+_PACKED_GRAPHICS = {
+    '41ffa790fee00940c4b520cac41ebab2de9136095898f59358774e2d7e9611cd': 'MAP_TEXT',  # ColorMap
+    '349561305b6ad74819476b43b4c8250be05540b4cd64c452446e3511961ee60f': 'MAP_TEXT',  # Scroll
+    '9251d802ce7309af0b551899b27ae647d2f799d4a9d0970529547d38b211cd29': 'PLOT_TEXT',  # BalloonMasks
+    '86e57506d7ff7bc70a6c049256192d919382f95d62a9a32851b379e59b170f7c': 'PLOT_TEXT',  # Lines
+    'e460555a7c996ed81c739b90a1dc49644ec1b03d994b6056263c0ec2a5b88f03': 'PLOT_TEXT',  # Swap
+    '290ed78a7b24fc7f640190dd760c2848a2c08ddbd4647433a39b4e0e381949b7': 'UTILITY',  # NetBios
+}
+
+
+def _packed_graphics(module, seg, target):
+    return (target.get('segment') == 4 and target.get('code_segment') == '_TEXT'
+            and seg.get('class') == 'CODE' and seg.get('combine') == 2
+            and seg.get('alignment') == 2 and seg.get('name') in ('MAP_TEXT', 'PLOT_TEXT', 'UTILITY')
+            and _PACKED_GRAPHICS.get(module.get('sha256')) == seg['name'])
+
+
 def check_coverage(module, symbols, targets, scaffold=False):
     # A scaffolded unit compiles later runs of claimed members into RUNk_TEXT;
     # their placement is still fixed by the MAPSYM anchors of every public.
@@ -21,7 +41,7 @@ def check_coverage(module, symbols, targets, scaffold=False):
         pubs=[p for p in module['publics'] if p['name']==name]
         if len(pubs)!=1 or not 1<=pubs[0]['segment']<=len(module['segments']):raise FormatError('requested public missing/ambiguous: '+name)
         pub=pubs[0];seg=module['segments'][pub['segment']-1]
-        if seg['class']!='CODE' or not (seg['name']==target['code_segment'] or (scaffold and re.fullmatch(r'RUN\d+_TEXT',seg['name']))):raise FormatError('wrong code group: '+name)
+        if seg['class']!='CODE' or not (seg['name']==target['code_segment'] or _packed_graphics(module,seg,target) or (scaffold and re.fullmatch(r'RUN\d+_TEXT',seg['name']))):raise FormatError('wrong code group: '+name)
         begin=pub['offset'];end=begin+target['size']
         if end>seg['length'] or not any(a<=begin and end<=b for a,b in seg['initialized_ranges']):raise FormatError('incomplete requested function coverage: '+name)
 

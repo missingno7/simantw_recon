@@ -89,12 +89,14 @@ def _line_opcode(line):
     return parts[0].upper(), parts[1] if len(parts) > 1 else ''
 
 
-# Two complete, reviewed GAME_ASM sources have non-instruction data
-# before their first entry. Pin the entire MASM input, including the
+# These complete, reviewed GAME_ASM sources contain non-instruction data
+# in their code segments. Pin the entire MASM input, including the
 # consumer and the symbolic expressions. A table cannot be moved,
 # extended, copied to another entry, or replaced by equivalent literals.
 # Only DOS versus Unix line endings may differ.
 _REVIEWED_CS_DATA = {
+    # Pixel helpers in DOS order, same symbolic notice and pair lookup.
+    'b06158789d2cec393d4ea58afa17ae5d32ddfb55df785c1c29932332f62b7de3',
     # _DrawChar: high-bit masks for n=0..8, addressed by OFFSET + CS XLAT.
     'd1b9fb5e0c9964106f7bed05b39fa278bc9b0d04a013647284bda9d2f547ecc3',
     # _ConvertMonoToTandy: XOR attribution and four inverted nibble pairs.
