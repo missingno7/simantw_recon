@@ -96,6 +96,9 @@ def commit(values, label):
     """Write every core file or none; the journal names the publication."""
     if set(values) != set(CORE):
         raise FormatError('incomplete publication')
+    from verification_report import pack_report
+    values = dict(values)
+    values[CORE[2]] = pack_report(values[CORE[2]])
     encoded = {p: (json.dumps(v, indent=2) + '\n').encode() for p, v in values.items()}
     old = {p: base64.b64encode((ROOT / p).read_bytes()).decode() if (ROOT / p).exists() else None for p in CORE}
     journal = dict(status='PREPARED', created=timestamp(), label=label, new={p: sha256(data) for p, data in encoded.items()}, old=old)

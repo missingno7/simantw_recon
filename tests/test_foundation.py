@@ -1,5 +1,6 @@
 import copy
 import json
+import shutil
 import struct
 import sys
 import tempfile
@@ -143,12 +144,19 @@ class ParserTests(unittest.TestCase):
 
 class CompilerMatcherTests(unittest.TestCase):
     @classmethod
+    def compile_probe(cls, *args):
+        path, receipt = compile_source(*args)
+        if path.parent.parent == ROOT/'build' and path.parent.name.startswith('C') and path.name == 'OUT.OBJ':
+            cls.addClassCleanup(shutil.rmtree, path.parent)
+        return path, receipt
+
+    @classmethod
     def setUpClass(cls):
         cls.raw=fixture('SIMANTW.EXE');cls.ne=ne.parse(cls.raw);cls.sym=mapsym.parse(fixture('SIMANTW.SYM'))
         recipes=read_json(ROOT/'src/recovery.json')['targets']
         cls.targets={name:recipes[name] for name in ('_ABS','_InitApplicationStuff','_CountUpdate')};cls.objects={};cls.receipts={}
         for name,t in cls.targets.items():
-            p,r=compile_source(t['source'],t['flags'],t.get('compiler','msc600a'));cls.objects[name]=omf.parse(p.read_bytes());cls.receipts[name]=r
+            p,r=cls.compile_probe(t['source'],t['flags'],t.get('compiler','msc600a'));cls.objects[name]=omf.parse(p.read_bytes());cls.receipts[name]=r
 
     def check(self,name,obj=None,target=None):
         return compare(obj or self.objects[name],self.raw,self.ne,self.sym,dict(target or self.targets[name],symbol=name))
@@ -204,6 +212,6 @@ class CompilerMatcherTests(unittest.TestCase):
         def guarded(path):
             if path.resolve().is_relative_to(ROOT/'assets'):raise AssertionError('construction touched fixtures')
             return original(path)
-        with patch.object(Path,'read_bytes',guarded):compile_source('src/abs.c',self.targets['_ABS']['flags'])
+        with patch.object(Path,'read_bytes',guarded):self.compile_probe('src/abs.c',self.targets['_ABS']['flags'])
 
 if __name__=='__main__':unittest.main()

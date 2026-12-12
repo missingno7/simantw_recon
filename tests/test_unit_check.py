@@ -28,9 +28,34 @@ class UnitCheckTests(unittest.TestCase):
         with self.assertRaises(FormatError):
             uc.options(b'', segment, name, '/Ob1', symbols)
 
+    def test_bitmap_restarts_are_an_exact_pair_in_both_logs(self):
+        def message(name, line):
+            return (f"input.c({line}) : warning C4713: {name}: INTERNAL COMPILER ERROR; restarting\n"
+                    "\t\t(compiler file '@(#)grammar.c:1.147', line 155)\n"
+                    "\t\tContact Microsoft Product Support Services\n")
+        a, b = message('CopyBitmap2', 451), message('CopyMonoBitmap', 510)
+        pair = a + b
+        self.assertEqual(uc.checked_restarts('input.c\n' + pair, pair.replace('\n', '\r\n')), [
+            dict(warning='C4713', function='CopyBitmap2', source_line=451),
+            dict(warning='C4713', function='CopyMonoBitmap', source_line=510)])
+        self.assertEqual(uc.checked_restarts('input.c\n', ''), [])
+        for bad in (a, b, b + a, a + pair, pair + b, pair * 2, 'x' + pair,
+                    pair + 'error', 'ignoring unknown option\n' + pair, pair + 'warning C4713',
+                    *(pair.replace(t, 'other') for t in ('4713', 'CopyBitmap2', 'CopyMonoBitmap',
+                                                         '451', '510', 'grammar.c', '1.147', '155'))):
+            with self.subTest(bad=bad), self.assertRaises(FormatError):
+                uc.checked_restarts(bad, bad)
+        for logs in ((pair, ''), ('', pair), (pair, a), (pair, pair + 'error')):
+            with self.assertRaises(FormatError):
+                uc.checked_restarts(*logs)
+
     def test_only_the_documented_restart_is_recognized(self):
         warning = ("input.c(629) : warning C4713: GetMyDis: INTERNAL COMPILER ERROR; restarting\r\n"
                    "\t\t(compiler file '@(#)reg86.c:1.26', line 1022)\r\n")
+        self.assertEqual(uc.checked_restarts(warning, warning)[0]['function'], 'GetMyDis')
+        for bad in (warning + '\n' + warning, warning + '\n' + uc.BITMAP_LOG, warning.replace('629', '628')):
+            with self.assertRaises(FormatError):
+                uc.checked_restarts(warning, bad)
         self.assertTrue(uc.RESTART.search(warning))
         for token in ('GetMyDis', '1022', 'reg86.c', '4713', 'restarting'):
             self.assertFalse(uc.RESTART.search(warning.replace(token, 'other')))

@@ -1666,7 +1666,29 @@ def harmonize(component_id, members, flags, folder, layout='preambles-first', ov
     return dict(status='COMPOSED' if not unresolved else 'DECLARATION_CONFLICT', overrides=overrides, unresolved=unresolved, trials=trials)
 
 
-def build_unit(component_id, members=None, layout='preambles-first', overrides=None, reason='', source_overrides=None, unit_source=None, scaffold=False, harmonize_conflicts=False, data_layout='definitions', private_zero_gap=None):
+def reviewed_pascal_definition(text, symbol):
+    """MSC uppercases Pascal publics. Allow one explicit, external definition."""
+    if symbol.startswith('_') or symbol != symbol.upper():
+        return False
+    matches = [it for it in split_items(text) if it['kind'] == 'definition'
+               and (it.get('name') or '').upper() == symbol]
+    if len(matches) != 1:
+        return False
+    prefix = strip_comments(matches[0]['text']).split('(', 1)[0].split()
+    return ('static' not in prefix and 'pascal' in prefix[:-1]
+            and prefix[-1] == matches[0]['name'])
+
+
+def reviewed_folder(unit_id, path, fresh):
+    """Preserve earlier trials when intake needs a new, immutable unit."""
+    if fresh and (UNITS / unit_id).exists():
+        unit_id += '_' + identity(path)['sha256'][:10]
+    folder = UNITS / unit_id
+    folder.mkdir(parents=True, exist_ok=not fresh)
+    return unit_id, folder
+
+
+def build_unit(component_id, members=None, layout='preambles-first', overrides=None, reason='', source_overrides=None, unit_source=None, scaffold=False, harmonize_conflicts=False, data_layout='definitions', private_zero_gap=None, fresh_review=False):
     """Compose a candidate unit from preserved sources and write its evidence folder."""
     import compiler_profiles
     from common import cards
@@ -1687,7 +1709,8 @@ def build_unit(component_id, members=None, layout='preambles-first', overrides=N
             raise FormatError('unit source must be a repository file')
         text = path.read_text(encoding='latin1')
         for m in members:
-            if not re.search(r'\b' + re.escape(m.removeprefix('_')) + r'\s*\(', text):
+            if (not re.search(r'\b' + re.escape(m.removeprefix('_')) + r'\s*\(', text)
+                    and not reviewed_pascal_definition(text, m)):
                 raise FormatError('unit source does not define ' + m)
         import compiler_profiles
         names = {compiler_profiles.resolve(m)['name'] for m in members}
@@ -1695,8 +1718,7 @@ def build_unit(component_id, members=None, layout='preambles-first', overrides=N
             raise FormatError('members resolve to different compiler profiles: ' + str(names))
         profile = next(iter(names))
         unit_id = re.sub(r'[^A-Za-z0-9]+', '_', component_id) + '_%s_%d_reviewed' % (members[0].lstrip('_'), len(members))
-        folder = UNITS / unit_id
-        folder.mkdir(parents=True, exist_ok=True)
+        unit_id, folder = reviewed_folder(unit_id, path, fresh_review)
         (folder / 'unit.c').write_text(text, encoding='latin1')
         spec = dict(unit=unit_id, component=component_id, segment=comp['segment'], members=members, sources={'*': dict(source=unit_source, basis='REVIEWED_UNIT_SOURCE', identity=identity(path))},
                     profile=profile, flags=compiler_profiles.profile_flags(profile, comp['segment']), layout='reviewed', overrides={}, reason=reason, created=timestamp(),

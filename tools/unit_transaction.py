@@ -80,6 +80,19 @@ def projected(ledger, manifest, collected):
     return dict(ledger, targets=targets), dict(manifest, game_objects=list(rows.values()))
 
 
+def companion(path, reason, current):
+    """Only new initialized data. The ordinary data gate decides its entire scope."""
+    import promote
+    checked = promote.promote_data(path, reason, verify_only=True)
+    require(checked['admission'] == 'PASSED', 'data gate failed')
+    proof = read_json(ROOT / checked['evidence'])
+    require(proof['verify_only'] and proof['source_identity'] == identity(path)
+            and not proof['superseded_recipes'] and not current.keys() & proof['targets'].keys()
+            and proof['targets'] and all(t['comparison'] == 'data_member' for t in proof['targets'].values()),
+            'companion must prove a new initialized data module')
+    return proof
+
+
 def review(requests, prepared):
     args = requests[0]
     ledger = read_json(ROOT / 'src/recovery.json')
@@ -115,6 +128,15 @@ def review(requests, prepared):
         merge(candidates, placed)
         receivers[row['identity']['sha256']] = (placed, transfer.prefixes(cmp))
         trials.append((proof, entries))
+    data_proof = None
+    if args.with_data:
+        data_proof = companion(ROOT / 'build/companion.c', args.reason, current)
+        require(not any(p['targets'].keys() & data_proof['targets'].keys() for p, _ in trials),
+                'duplicate data public')
+        data_trial = trial(data_proof)
+        _, _, placed = decode(data_trial[1][0])
+        merge(candidates, placed)
+        trials.append(data_trial)
     rows = manifest['game_objects']
     removed = [r for r in rows if r['symbol'] in old]
     kept = [r for r in rows if r['symbol'] not in old]
@@ -172,7 +194,7 @@ def review(requests, prepared):
         require(before['debt_total'] == original['debt_total'] + len(correction), 'unexpected scaffold correction')
     updated = dict(ledger, unit_transfers=ledger.get('unit_transfers', []) + records)
     staged, replacement = projected(updated, manifest, trials)
-    gaps = image.scaffold_ranges(replacement)
+    gaps = image.scaffold_ranges(replacement, staged)
     require(not any(gaps.get(r['object']) for _, rows in trials for r in rows), 'candidate would be masked')
     verified = verify(replacement, staged['targets'], publish=False)
     after = image.build(write=False, debt=True, manifest=replacement, recovery=staged)
@@ -185,20 +207,29 @@ def review(requests, prepared):
                  retired_ranges=transfer.ranges(prior), replacement_ranges=transfer.ranges(candidates))
     result = dict(before=intake.totals(current, original), after=intake.totals(staged['targets'], after),
                   deliveries=[p[4] for p in prepared], published=False, audit=audit)
+    if data_proof:
+        result['companion'] = dict(id=data_proof['id'], publics=data_proof['publics'],
+                                   object_sha256=data_proof['receipt']['object_identity']['sha256'])
     if args.publish:
-        finish(requests, prepared, updated, manifest, result)
+        finish(requests, prepared, updated, manifest, result, data_proof)
     else:
         intake.validate_projection(result, staged, replacement, verified)
     return result
 
 
-def finish(requests, prepared, ledger, manifest, result):
+def finish(requests, prepared, ledger, manifest, result, data_proof=None):
     """Only materialize in the supervisor's isolated copy after the union passed."""
     import promote
     require(os.environ.get('SIMANTW_WORKER') == 'supervisor', 'supervisor required')
     collected = []
-    for args, (spec, checked, winner, _, member) in zip(requests, prepared):
-        promote.promote_unit(spec['unit'], args.reason, steered=args.steered, collect=collected)
+    jobs = list(zip(requests, prepared))
+    if data_proof:
+        jobs.append((requests[0], (None, data_proof, None, None, result['companion'])))
+    for args, (spec, checked, winner, _, member) in jobs:
+        if spec is None:
+            promote.promote_data(ROOT / 'build/companion.c', args.reason, collect=collected)
+        else:
+            promote.promote_unit(spec['unit'], args.reason, steered=args.steered, collect=collected)
         proof, rows = collected[-1]
         for key in ('id', 'publics', 'source_identity', 'unit', 'superseded_recipes', 'comparison'):
             require(json.loads(json.dumps(proof[key])) == checked[key], 'fresh transaction drift in ' + key)
@@ -209,7 +240,7 @@ def finish(requests, prepared, ledger, manifest, result):
     verified = verify(replacement, staged['targets'], publish=False)
     final = image.build(write=False, manifest=replacement, recovery=staged)
     require(intake.totals(staged['targets'], final) == result['after'], 'fresh transaction image drift')
-    for args, (proof, rows) in zip(requests, collected):
+    for (args, job), (proof, rows) in zip(jobs, collected, strict=True):
         proof['ownership_audit'] = result['audit']
         for name in ('unit_transaction', 'ownership_transfer', 'integrate', 'image', 'private_far'):
             path = 'tools/' + name + '.py'
@@ -217,7 +248,7 @@ def finish(requests, prepared, ledger, manifest, result):
         proof['image'] = dict(status=final['status'], owned=final['owned'], debt_total=final['debt_total'],
                               claim_conflicts=final['claim_conflicts']['bytes'])
         write_json(ROOT / 'evidence/recovery/promotions' / (proof['id'] + '.json'), proof)
-        promote.record_provenance(proof['publics'], proof['id'], args.steered)
+        promote.record_provenance(proof['publics'], proof['id'], args.steered if job[0] is not None else None)
     progress = {k: v for k, v in verified.items() if k not in ('game', 'runtime')}
     with publication.publication_lock():
         publication.commit(dict(zip(publication.CORE, [staged, replacement, verified, progress])),

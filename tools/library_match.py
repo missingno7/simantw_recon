@@ -302,6 +302,15 @@ def _link_order_placements(m,names,placements,raw,n,s,imports):
  inferred.update(rows);evidence.extend(proof);issues.extend(problems)
  return inferred,evidence,issues
 
+def keyboard_alias(imports):
+ # MSC Pascal uppercases the name. SDK 3.10 LIBW exports both spellings
+ # at KEYBOARD.131. Require the exact SDK 3.00 binding independently and
+ # never override an explicit mapping. Normal NE fixup checks still apply.
+ expected={'kind':'import','module':'KEYBOARD','ordinal':131}
+ if imports.get('MapVirtualKey')==expected and 'MAPVIRTUALKEY' not in imports:
+  imports['MAPVIRTUALKEY']=expected
+ return imports
+
 def import_symbols(path):
  out={}
  for data in omf.library_modules(path.read_bytes()):
@@ -312,7 +321,7 @@ def import_symbols(path):
    if r.u8()!=1:continue
    ordinal=r.u8();name=r.name();module=r.name()
    if ordinal:out[name]={'kind':'import','module':module,'ordinal':r.u16()}
- return out
+ return keyboard_alias(out)
 
 HELPER_STAND_IN_REASON='near call to an unnamed static helper through a scaffold stand-in'
 

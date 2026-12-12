@@ -3,16 +3,17 @@ from common import ROOT,read_json,write_json,fixture,identity,FormatError
 from compiler import validate_receipt
 import assembler
 from matcher import compare
-from recovery_gate import check_member
+from recovery_gate import check_member,check_coverage,check_data_member
 from library_match import compare_member,import_symbols
 import omf,ne,mapsym
+from verification_report import pack_report
 
 def verify(manifest=None,recipes=None,publish=True):
     if manifest is None:manifest=read_json(ROOT/'build/recovered/manifest.json')
     if recipes is None:recipes=read_json(ROOT/'src/recovery.json')['targets']
     if len(manifest['game_objects'])!=len(recipes):raise FormatError('duplicate or incomplete game manifest')
     raw=fixture('SIMANTW.EXE');n=ne.parse(raw);s=mapsym.parse(fixture('SIMANTW.SYM'))
-    imports=import_symbols(ROOT/'toolchain/sdk300/WLIB/LIBW.LIB');game=[];runtime=[];validated_locks=set()
+    imports=import_symbols(ROOT/'toolchain/sdk300/WLIB/LIBW.LIB');game=[];runtime=[];validated_locks=set();members={}
     good={'FUNCTION_MATCH','CONFIRMED_MEMBER','STRONGLY_SUPPORTED_MEMBER'}
     for row in manifest['game_objects']:
         if identity(ROOT/row['object'])!=row['identity']:raise FormatError('changed built object')
@@ -28,11 +29,29 @@ def verify(manifest=None,recipes=None,publish=True):
                 raise FormatError('stale assembler recipe')
         elif row['receipt']['source']!=target['source'] or row['receipt']['flags']!=target['flags'] or row['receipt']['compiler']!=target['compiler']:
             raise FormatError('stale build recipe')
-        m=omf.parse((ROOT/row['object']).read_bytes())
-        if target['comparison']=='data_member':
-            from recovery_gate import check_data_member
-            result=check_data_member(m,raw,n,s,imports,{k:v for k,v in recipes.items() if v['source']==target['source']})
-        else:result=check_member(m,raw,n,s,imports,{row['symbol']:target},scaffold=bool(target.get('scaffold'))) if target['comparison']=='member' else compare(m,raw,n,s,dict(target,symbol=row['symbol']))
+        # The cache belongs to this verify() call, with one fixture, symbol
+        # table, import map and recipe set. All row and receipt checks above
+        # still run. A repeated public saves only parsing and whole-object
+        # comparison, never that public's address and coverage checks.
+        method=target['comparison']
+        if method in ('member','data_member'):
+            key=(method,row['identity']['sha256'],target['source'],language,
+                 row['receipt']['source_identity']['sha256'],tuple(target['flags']),
+                 row['receipt'].get('toolchain_lock_sha256'),bool(target.get('scaffold')))
+            if key not in members:
+                m=omf.parse((ROOT/row['object']).read_bytes())
+                if method=='data_member':
+                    result=check_data_member(m,raw,n,s,imports,{k:v for k,v in recipes.items() if v['source']==target['source']})
+                else:
+                    result=check_member(m,raw,n,s,imports,{row['symbol']:target},scaffold=key[-1])
+                members[key]=(m,result)
+            else:
+                m,result=members[key]
+                if method=='member':
+                    check_coverage(m,s,{row['symbol']:target},scaffold=key[-1])
+        else:
+            m=omf.parse((ROOT/row['object']).read_bytes())
+            result=compare(m,raw,n,s,dict(target,symbol=row['symbol']))
         if not result or result['result'] not in good:raise FormatError('recovery mismatch '+row['symbol'])
         game.append(dict(symbol=row['symbol'],source=target['source'],object=row['object'],receipt=row['receipt'],comparison=result,size=target['size']))
     ledger=read_json(ROOT/'layout/runtime-ownership.json')
@@ -48,7 +67,7 @@ def verify(manifest=None,recipes=None,publish=True):
                 runtime_members=len(runtime),runtime_code_bytes=ledger['unique_code_bytes'],whole_executable_build=False,game=game,runtime=runtime)
     if publish:
         # The detailed report is derived output; only the compact totals are versioned.
-        write_json(ROOT/'build/recovery/verified-objects.json',report)
+        write_json(ROOT/'build/recovery/verified-objects.json',pack_report(report))
         write_json(ROOT/'docs/progress.json',{k:v for k,v in report.items() if k not in ('game','runtime')})
         print('Verified',report['game_functions'],'recovered game functions,',report['game_data_symbols'],'data symbols and',len(runtime),'complete historical runtime members')
     return report

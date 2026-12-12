@@ -4,7 +4,7 @@
 
 The hook is an argv vector, never a shell expression. A failing hook leaves
 the just-published unit in the checkout. Finish that hook before resuming
-with --start NEXT. A blocked entry is a stop, never an implicit skip.
+with --start NEXT. The final live validation runs before the last hook. A blocked entry is a stop, never an implicit skip.
 """
 import argparse
 import json
@@ -24,7 +24,8 @@ def run(rows, after, start=None):
     names = [row['name'] for row in rows]
     if len(set(names)) != len(names):
         raise ValueError('duplicate queue name')
-    for row in rows[names.index(start) if start else 0:]:
+    remaining = rows[names.index(start) if start else 0:]
+    for i, row in enumerate(remaining):
         name, args = row['name'], row['args']
         if row['dry_run'] != 'passed' or row['blocker']:
             raise ValueError(f"{name} blocked: {row['blocker']}")
@@ -35,6 +36,10 @@ def run(rows, after, start=None):
         print('Integrating', name, flush=True)
         subprocess.run([sys.executable, '-B', 'tools/integrate.py', *args, '--publish'],
                        cwd=ROOT, stdin=subprocess.DEVNULL, check=True)
+        if i + 1 == len(remaining) or remaining[i+1]['dry_run'] != 'passed' or remaining[i+1]['blocker']:
+            print('Validating live checkout before the last hook', flush=True)
+            subprocess.run([sys.executable, '-B', 'tools/validate.py'], cwd=ROOT,
+                           stdin=subprocess.DEVNULL, check=True)
         print('Published', name, 'running hook', flush=True)
         subprocess.run(hook, cwd=ROOT, stdin=subprocess.DEVNULL, check=True)
 

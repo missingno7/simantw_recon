@@ -7,6 +7,7 @@ Use --also COMPONENT=SOURCE to stage another complete component with
 the same reason and provenance. --supersede ID[,ID] explicitly requests
 receipt-bound historical ownership changes. IDs are exact source stems.
 
+Run --clean alone to remove retained failures and unreferenced intake outputs.
 The existing tools resolve ROOT from their own file locations. Run them in a
 private build tree, including their locks, DOS volumes and compiler cache.
 Only a supervisor publication installs the validated outputs under the live lock.
@@ -20,7 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
+import intake_scratch
 
 if __name__ == '__main__':
     sys.dont_write_bytecode = True
@@ -57,8 +58,16 @@ def snapshot(dest, full):
         trees += ['tests', 'docs', 'evidence']
     else:
         trees += ['evidence/' + name for name in ('topology', 'symbols', 'disassembly', 'experiments')]
+    def exclude(directory, names):
+        # Reviewed specs and unit sources are inputs. Old searches and
+        # generated comparison transcripts are not inputs to a fresh trial.
+        path = Path(directory)
+        if path.parent == ROOT / 'evidence/recovery/units':
+            return [n for n in names if n == 'test' or n.startswith('slots_') or n == 'harmonize']
+        return shutil.ignore_patterns('__pycache__', '*.tmp')(directory, names)
+
     for tree in trees:
-        shutil.copytree(ROOT / tree, dest / tree, ignore=shutil.ignore_patterns('__pycache__', '*.tmp'))
+        shutil.copytree(ROOT / tree, dest / tree, ignore=exclude)
     paths = set(read_json(dest / 'layout/toolchain.json')['files'])
     if full:
         # library_match reads the admitted x8fout placement during validation.
@@ -197,7 +206,7 @@ def assign_unit(cat, comp, previous, evidence, reason):
 
 def register(comp, source, reason):
     if len(comp.get('components', [])) <= 1:
-        return tu_assembly.build_unit(comp['id'], unit_source=source, reason=reason)
+        return tu_assembly.build_unit(comp['id'], unit_source=source, reason=reason, fresh_review=True)
     # The reviewed-source composer accepts one component. Give it the exact,
     # MAPSYM-checked union as a private input, leaving the proof topology intact.
     original = tu_assembly.TOPOLOGY
@@ -206,7 +215,7 @@ def register(comp, source, reason):
     write_json(projection, dict(units=[dict(segment=comp['segment'], candidate_unit=comp['id'], components=[joined])]))
     try:
         tu_assembly.TOPOLOGY = projection
-        return tu_assembly.build_unit(comp['id'], unit_source=source, reason=reason)
+        return tu_assembly.build_unit(comp['id'], unit_source=source, reason=reason, fresh_review=True)
     finally:
         tu_assembly.TOPOLOGY = original
 
@@ -286,6 +295,26 @@ def retained_zero_owners(claims, retained):
     return {'%04X:%04X' % key: path for key, path in sorted(owners.items())}
 
 
+def carry_zero_fill(retiring, candidate, initialized, retained):
+    """Collapse identical private reservations from retiring fragments only.
+
+    Each claim comes from image.far_bss_claims on an independently verified
+    member. Include entire retained contributions, even uninitialized spans
+    rejected for credit by the image builder. Never count fill as initialized.
+    """
+    require(candidate and retiring and not any(candidate.values())
+            and all(old == candidate for old in retiring.values()),
+            'new or changed private FAR_DATA requires separate ownership review')
+    require(candidate.keys().isdisjoint(initialized), 'private zero-fill overlaps initialized bytes')
+    for path, parts in retained:
+        for part in parts:
+            start = part['original_offset']
+            for key in candidate:
+                if key[0] == part['original_segment'] and start <= key[1] < start + part['length']:
+                    raise FormatError('private zero-fill overlaps retained %s at %04X:%04X' % (path, *key))
+    return {'%04X:%04X' % key: sorted(retiring) for key in sorted(candidate)}
+
+
 def proof_scope(spec, proof, winner, current):
     old = prior_recipes(current, spec['members'])
     receipt = proof['receipt']
@@ -319,27 +348,36 @@ def preflight(spec, proof, winner, manifest):
         comparison, placed = image.regenerate(module, raw, exe, symbols, imports)
         return module, comparison, placed
 
-    retained = {}
-    def positions(row, retiring=False):
+    retained, retiring, incoming = {}, {}, {}
+    def positions(row, previous=False):
         module, comparison, placed = regenerate(row)
         claims = image.far_bss_claims(module, comparison, raw, exe, symbols)
         if claims:
-            require(retiring, 'new private FAR_DATA requires separate ownership review: ' + row['object'])
-            # Image credits initialized bytes first. A private reservation
-            # already covered in full by kept game objects never earned credit.
-            distinct = {r['identity']['sha256']: r for r in kept}
-            retained[row['object']] = retained_zero_owners(
-                claims, ((r['object'], regenerate(r)[2]) for r in distinct.values()))
+            if previous:
+                retiring[row['object']] = claims
+            else:
+                incoming.update(claims)
         gaps = scaffolds.get(row['object'], ())
         return {k: v for k, v in placed.items() if k[0] != 10 or not any(a <= k[1] < b for a, b in gaps)}
 
     prior = {}
     objects = {row['identity']['sha256']: row for row in removed}
     for row in objects.values():
-        for key, value in positions(row, retiring=True).items():
+        for key, value in positions(row, previous=True).items():
             require(prior.setdefault(key, value) == value, 'prior owners disagree at %04X:%04X' % key)
     new = dict(object=receipt['object'], identity=receipt['object_identity'], receipt=receipt)
     candidate = positions(new)
+    carried = {}
+    if incoming:
+        distinct = {r['identity']['sha256']: r for r in kept + manifest['runtime_objects']}
+        carried = carry_zero_fill(retiring, incoming, prior.keys() | candidate.keys(),
+                                  ((r['object'], regenerate(r)[1]['contributions']) for r in distinct.values()))
+    elif retiring:
+        # A dropped reservation needs an independent initialized owner.
+        distinct = {r['identity']['sha256']: r for r in kept}
+        for path, claims in retiring.items():
+            retained[path] = retained_zero_owners(
+                claims, ((r['object'], regenerate(r)[2]) for r in distinct.values()))
     # image.build excludes loader chains from object ownership. Check even
     # those new selector slots against retained objects' initialized ranges.
     chains = {k for k in candidate.keys() - prior.keys() if candidate[k][1]}
@@ -350,18 +388,17 @@ def preflight(spec, proof, winner, manifest):
             shared = chains.intersection(placed)
             if shared:
                 raise FormatError('new loader-site overlap at %04X:%04X with %s' % (*min(shared), row['object']))
-    # image.scaffold_ranges looks up a manifest row in the old ledger by
-    # name. Never attribute old filler comments to the new whole object.
-    members = spec['members']
-    replacement = dict(manifest, game_objects=kept + [dict(new, symbol=n) for n in members])
-    require(not image.scaffold_ranges(replacement).get(new['object']),
-            'old scaffold ranges would mask candidate data in the projected image')
+    # Use the same receipt-bound projection for scaffold masks and image.
+    from unit_transaction import projected, trial
+    staged, replacement = projected(read_json(ROOT / 'src/recovery.json'), manifest, [trial(proof)])
+    require(not image.scaffold_ranges(replacement, staged).get(new['object']),
+            'candidate contains masked scaffold data')
     before = image.build(write=False, debt=True, manifest=manifest)
-    after = image.build(write=False, debt=True, manifest=replacement)
+    after = image.build(write=False, debt=True, manifest=replacement, recovery=staged)
     check_ranges(prior, candidate, exe, before, after)
     return dict(before=totals(current, before), after=totals({**current, **proof['targets']}, after),
                 replaced=len(old), old_objects=len(objects), initialized=[len(prior), len(candidate)],
-                retained_zero_owners=retained)
+                retained_zero_owners=retained, carried_zero_fill=carried)
 
 
 def promote(args, unit, verify_only):
@@ -445,7 +482,8 @@ def validate_projection(result, staged, manifest, verified):
     require((ROOT / 'build/request.json').is_file() and Path(os.environ.get('TMP', '')).resolve() == ROOT
             and os.environ.get('TMP'), 'projection requires an isolated integration stage')
     progress = {k: v for k, v in verified.items() if k not in ('game', 'runtime')}
-    for name, value in zip(publication.CORE, (staged, manifest, verified, progress), strict=True):
+    from verification_report import pack_report
+    for name, value in zip(publication.CORE, (staged, manifest, pack_report(verified), progress), strict=True):
         write_json(ROOT / name, value)
     validate_stage(result)
 
@@ -455,7 +493,7 @@ def stage():
     requests = [argparse.Namespace(**item) for item in read_json(ROOT / 'build/request.json')]
     prepared = [prepare(args) for args in requests]
     args = requests[0]
-    if args.supersede is not None or len(requests) > 1:
+    if args.with_data or args.supersede is not None or len(requests) > 1:
         import unit_transaction
         result = unit_transaction.review(requests, prepared)
         write_json(ROOT / 'build/result.json', result)
@@ -538,7 +576,12 @@ def delivery(args):
 
 def integrate(args):
     requests = [args]
-    if args.also or args.supersede is not None:
+    data = None
+    if args.with_data:
+        data = (ROOT / args.with_data).resolve(strict=True)
+        require(not args.also and data.is_relative_to(ROOT) and data.suffix.lower() == '.c',
+                '--with-data requires one unit and one repository C file')
+    if args.with_data or args.also or args.supersede is not None:
         require(args.profile == 'unit', 'group and ownership options require --profile unit')
     for item in args.also:
         cid, sep, path = item.partition('=')
@@ -559,8 +602,7 @@ def integrate(args):
         original = baseline()
         # Full validation invokes MSC 6 as well as MSC 7. The former cannot
         # open intermediates with a deeply nested absolute DOS TMP path.
-        scratch = ROOT / 'build'
-        with tempfile.TemporaryDirectory(dir=scratch, prefix='', ignore_cleanup_errors=True) as tmp:
+        with intake_scratch.stage_directory() as tmp:
             dest = Path(tmp)
             print('Preparing isolated snapshot for', components, file=sys.stderr, flush=True)
             snapshot(dest, True)
@@ -570,6 +612,8 @@ def integrate(args):
                 shutil.copyfile(source, dest / folder / 'source.c')
                 shutil.copyfile(report, dest / folder / 'REPORT.md')
                 batch.append(dict(vars(request), folder=folder))
+            if data:
+                shutil.copyfile(data, dest / 'build/companion.c')
             write_json(dest / 'build/request.json', batch)
             env = dict(os.environ, SIMANT_COMPILER_REFERENCE='1', PYTHONDONTWRITEBYTECODE='1',
                        TEMP=tmp, TMP=tmp, TMPDIR=tmp)
@@ -592,10 +636,20 @@ def integrate(args):
                         and report.read_bytes() == (dest / folder / 'REPORT.md').read_bytes(), 'worker delivery changed')
                 if args.publish:
                     new.extend(paths)
-                    new.append(member['receipt_object'])
-                    require(not (ROOT / new[-1]).exists(), 'receipt path collision')
+                    require(member['receipt_object'] == paths[2], 'non-durable receipt object')
                     for tree in (folder, unit):
                         new.extend(p.relative_to(dest).as_posix() for p in (dest / tree).rglob('*') if p.is_file())
+            if data:
+                require(data.read_bytes() == (dest / 'build/companion.c').read_bytes(), 'data source changed')
+                companion = result['companion']
+                key = companion['id']
+                require(key == 'data_companion-' + identity(data)['sha256'][:10], 'data identity drift')
+                paths = ['src/recovered/' + key + '.c', 'evidence/recovery/promotions/' + key + '.json',
+                         'build/recovered/' + key + '.obj']
+                require(not any((ROOT / path).exists() for path in paths), 'data path collision')
+                if args.publish:
+                    require(companion['receipt_object'] == paths[2], 'non-durable data receipt')
+                    new.extend(paths)
             if args.publish:
                 require(len(set(new)) == len(new), 'transaction path collision')
                 with unit_owner._lock():
@@ -608,6 +662,9 @@ def integrate(args):
 
 
 def main():
+    if sys.argv[1:] == ['--clean']:
+        print(json.dumps(intake_scratch.clean(), indent=2))
+        return
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('source')
     parser.add_argument('--component', required=True)
@@ -621,6 +678,7 @@ def main():
     parser.add_argument('--also', action='append', default=[], metavar='COMPONENT=SOURCE',
                         help='another complete component in the same transaction, sharing reason and steering')
     parser.add_argument('--supersede', help='comma-separated exact source stems to audit and transfer')
+    parser.add_argument('--with-data', metavar='FILE.c', help='prove a new companion data module in the same transaction')
     parser.add_argument('--publish', action='store_true', help='requires SIMANTW_WORKER=supervisor')
     print(json.dumps(integrate(parser.parse_args()), indent=2))
 

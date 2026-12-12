@@ -107,7 +107,8 @@ def admitted_private():
     path = ROOT / 'build/recovery/verified-objects.json'
     if not path.exists():
         return result
-    for g in read_json(path)['game']:
+    from verification_report import expand_report
+    for g in expand_report(read_json(path))['game']:
         for x in g['comparison'].get('contributions', []):
             if x['segment'] in ('_DATA', 'CONST', '_BSS'):
                 result[g['symbol']].append((x['segment'], x['original_offset'], x['length']))

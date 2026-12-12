@@ -139,6 +139,24 @@ class ControlTests(unittest.TestCase):
 
 
 class PreservationTests(unittest.TestCase):
+    def test_only_identical_retiring_private_zero_fill_can_carry(self):
+        fill = {(9, 0x7220): 0, (9, 0x7221): 0}
+        old = {'small': fill, 'big': fill}
+        neighbor = dict(original_segment=9, original_offset=0x7222, length=2)
+        check = intake.carry_zero_fill
+        self.assertEqual(check(old, fill, set(), [('next', [neighbor])]), {
+            '0009:7220': ['big', 'small'], '0009:7221': ['big', 'small']})
+        for prior, new in (({}, fill), (old, {}), (old, {(9, 0x7220): 0}),
+                           (old, fill | {(9, 0x7222): 0}),
+                           (dict(old, other={(9, 0x7221): 0}), fill),
+                           ({'a': {(9, 1): 1}}, {(9, 1): 1})):
+            with self.assertRaises(FormatError):
+                check(prior, new, set(), [])
+        with self.assertRaisesRegex(FormatError, 'initialized'):
+            check(old, fill, {(9, 0x7220)}, [])
+        with self.assertRaisesRegex(FormatError, 'retained'):
+            check(old, fill, set(), [('other', [dict(neighbor, original_offset=0x7221)])])
+
     def setUp(self):
         self.exe = dict(segments=[dict(file_offset=100)])
         self.before = dict(status='HYBRID_EXACT', problems=[], debt_total=2, claim_conflicts=dict(bytes=0),

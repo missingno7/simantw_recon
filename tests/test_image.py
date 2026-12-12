@@ -192,6 +192,27 @@ class ScaffoldAccountingTests(unittest.TestCase):
             with patch.object(image, 'read_json', return_value=dict(targets={'_a': dict(source=rel)})):
                 return image.scaffold_ranges(manifest)
 
+    def test_projection_uses_its_own_receipt_bound_marker_ranges(self):
+        import image, tempfile
+        with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
+            old, new = Path(tmp) / 'old.c', Path(tmp) / 'new.c'
+            old.write_text('/* SCAFFOLD, not recovered source: data DGROUP BE05-BE12 */')
+            new.write_text('int a = 1;')
+            def ledger(path):
+                return dict(targets={'_a': dict(source=path.relative_to(ROOT).as_posix())})
+            def manifest(path):
+                receipt = dict(source=path.relative_to(ROOT).as_posix(), source_identity=image.identity(path))
+                return dict(game_objects=[dict(symbol='_a', object='o.obj', receipt=receipt)])
+            incoming = manifest(new)
+            with patch.object(image, 'read_json', return_value=ledger(old)):
+                self.assertEqual(image.scaffold_ranges(manifest(old)), {'o.obj': ((0xBE05, 0xBE12),)})
+                self.assertEqual(image.scaffold_ranges(incoming, ledger(new)), {'o.obj': ()})
+                with self.assertRaises(image.FormatError):
+                    image.scaffold_ranges(incoming, ledger(old))
+                new.write_text('int a = 2;')
+                with self.assertRaises(image.FormatError):
+                    image.scaffold_ranges(incoming, ledger(new))
+
     def test_marked_filler_range_is_parsed(self):
         text = '/* SCAFFOLD, not recovered source: the 158 bytes of private data between _a and _b (DGROUP BD3C-BDDA, unclaimed members), copied from the image. */\nstatic unsigned char pool_data_fill_BD3C[158] = {0};\n'
         self.assertEqual(self.run_ranges(text), {'o.obj': ((0xBD3C, 0xBDDA),)})

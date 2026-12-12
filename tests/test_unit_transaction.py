@@ -114,7 +114,7 @@ class OwnershipTests(unittest.TestCase):
 
 
 class GroupFinishTests(unittest.TestCase):
-    def exercise(self, drift=False):
+    def exercise(self, drift=False, companion=False):
         from types import SimpleNamespace
         from contextlib import nullcontext
         import os
@@ -136,8 +136,17 @@ class GroupFinishTests(unittest.TestCase):
             collect.append((proof, [dict(symbol=name)]))
 
         result = dict(after={'functions': 2}, audit=dict(members=['one', 'two']))
+        if companion:
+            result['companion'] = {}
+            prepared[1][1]['unit'] = None
+
+        def fake_data(path, reason, collect):
+            fake('two', reason, None, collect)
+            collect[-1][0]['compiler_profile'] = dict(name='baseline')
+
         final = dict(status='HYBRID_EXACT', owned={}, debt_total=1, claim_conflicts=dict(bytes=0))
         with patch.dict(os.environ, SIMANTW_WORKER='supervisor'), \
+             patch.object(promote, 'promote_data', side_effect=fake_data), \
              patch.object(promote, 'promote_unit', side_effect=fake), \
              patch.object(promote, 'record_provenance'), patch.object(tx, 'write_json') as write, \
              patch.object(tx, 'verify', return_value={}), patch.object(tx.image, 'build', return_value=final), \
@@ -146,7 +155,11 @@ class GroupFinishTests(unittest.TestCase):
              patch.object(tx.publication, 'publication_lock', return_value=nullcontext()), \
              patch.object(tx.publication, 'commit') as commit:
             def call():
-                tx.finish(requests, prepared, dict(targets={}), dict(game_objects=[]), result)
+                if companion:
+                    tx.finish(requests[:1], prepared[:1], dict(targets={}), dict(game_objects=[]),
+                              result, prepared[1][1])
+                else:
+                    tx.finish(requests, prepared, dict(targets={}), dict(game_objects=[]), result)
             if drift:
                 with self.assertRaises(FormatError):
                     call()
@@ -157,6 +170,9 @@ class GroupFinishTests(unittest.TestCase):
             commit.assert_called_once()
             validate.assert_called_once()
             self.assertEqual(len(commit.call_args.args[0]['src/recovery.json']['targets']), 2)
+            if companion:
+                self.assertEqual(result['companion']['receipt_object'], 'two.obj')
+                self.assertEqual(commit.call_args.args[0]['src/recovery.json']['targets']['two']['profile'], 'baseline')
             self.assertEqual(write.call_count, 2)
             for item in write.call_args_list:
                 self.assertEqual(item.args[1]['ownership_audit'], result['audit'])
@@ -166,3 +182,8 @@ class GroupFinishTests(unittest.TestCase):
 
     def test_group_second_drift(self):
         self.exercise(True)
+
+
+    def test_companion_joins_one_commit_and_cannot_drift(self):
+        self.exercise(companion=True)
+        self.exercise(drift=True, companion=True)

@@ -23,15 +23,16 @@ class Queue(unittest.TestCase):
     def test_exact_arguments_and_order(self, run):
         queue.run(self.rows, self.after)
         calls = [c.args[0] for c in run.call_args_list]
-        self.assertEqual(len(calls), 4)
+        self.assertEqual(len(calls), 5)
         self.assertEqual(calls[0][-4:], ['a.c', '--reason', 'two words', '--publish'])
         self.assertEqual(calls[1], ['hook', 'a', 'Admit a'])
         self.assertEqual(calls[2][-4:], ['b.c', '--reason', 'two words', '--publish'])
-        self.assertEqual(calls[3], ['hook', 'b', 'Admit b'])
+        self.assertEqual(calls[3][-1], 'tools/validate.py')
+        self.assertEqual(calls[4], ['hook', 'b', 'Admit b'])
         self.assertTrue(all(c.kwargs['check'] and not c.kwargs.get('shell') for c in run.call_args_list))
 
     def test_stops_on_either_failure(self, run):
-        for i in (0, 1):
+        for i in range(5):
             run.reset_mock()
             run.side_effect = [None] * i + [subprocess.CalledProcessError(1, 'test')]
             with self.assertRaises(subprocess.CalledProcessError):
@@ -44,7 +45,7 @@ class Queue(unittest.TestCase):
             queue.run(self.rows, self.after)
         run.assert_not_called()
         queue.run(self.rows, self.after, start='b')
-        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_count, 3)
 
     def test_refuse_unsafe_inputs(self, run):
         for rows, hook in [(self.rows, []), (self.rows * 2, self.after),

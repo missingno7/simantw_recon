@@ -181,19 +181,28 @@ SCAFFOLD_MARK = re.compile(r'/\*\s*SCAFFOLD, not recovered source:(.*?)\*/', re.
 SCAFFOLD_RANGE = re.compile(r'DGROUP ([0-9A-F]{4})-([0-9A-F]{4})')
 
 
-def scaffold_ranges(manifest):
+def scaffold_ranges(manifest, recovery=None):
     """Object path -> DGROUP ranges its admitted source marks as scaffold
     stand-ins (`SCAFFOLD, not recovered source: ... (DGROUP LO-HI ...)`).
     Those bytes keep the unit's layout but earn no ownership; a marker whose
     range cannot be read fails closed."""
-    recipes = read_json(ROOT / 'src/recovery.json')['targets']
+    # A staged manifest can replace a fragment with a whole unit under
+    # the same public name. Read markers from the corresponding ledger.
+    if recovery is None:
+        recovery = read_json(ROOT / 'src/recovery.json')
+    recipes = recovery['targets']
     result = {}
     for row in manifest['game_objects']:
         source = recipes.get(row['symbol'], {}).get('source')
-        if not source or row['object'] in result:
+        receipt = row.get('receipt')
+        if not source or (receipt is not None and receipt.get('source') != source):
+            raise FormatError('scaffold source mismatch for ' + row['symbol'])
+        if row['object'] in result:
             continue
         path = ROOT / source
-        text = path.read_text(encoding='latin1') if path.exists() else ''
+        if not path.is_file() or (receipt is not None and identity(path) != receipt.get('source_identity')):
+            raise FormatError('scaffold source missing or changed: ' + source)
+        text = path.read_text(encoding='latin1')
         ranges = []
         for mark in SCAFFOLD_MARK.finditer(text):
             found = SCAFFOLD_RANGE.search(mark.group(1))
@@ -342,7 +351,7 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
     symbols_of = defaultdict(list)
     for row in manifest['game_objects']:
         symbols_of[row['object']].append(row['symbol'])
-    scaffold_data = scaffold_ranges(manifest)
+    scaffold_data = scaffold_ranges(manifest, recovery)
     import ownership_transfer as transfer
     if correct_scaffold and write:
         raise FormatError('scaffold correction is an isolated baseline check only')

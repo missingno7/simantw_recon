@@ -7,6 +7,35 @@ import tu_assembly as tu
 
 
 class TuAssemblyParsingTests(unittest.TestCase):
+    def test_intake_never_overwrites_an_earlier_review(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tu, 'UNITS', Path(tmp)):
+            source = Path(tmp) / 'new.c'
+            source.write_text('int f(void) { return 1; }')
+            name, original = tu.reviewed_folder('trial', source, True)
+            self.assertEqual(name, 'trial')
+            (original / 'unit.c').write_text('prior')
+            key, fresh = tu.reviewed_folder('trial', source, True)
+            self.assertEqual(key, 'trial_' + tu.identity(source)['sha256'][:10])
+            self.assertNotEqual(original, fresh)
+            with self.assertRaises(FileExistsError):
+                tu.reviewed_folder('trial', source, True)
+            self.assertEqual(tu.reviewed_folder('trial', source, False), (name, original))
+            self.assertEqual((original / 'unit.c').read_text(), 'prior')
+
+    def test_reviewed_pascal_public_requires_unique_external_definition(self):
+        src = 'long far pascal _export IndirectDlgProc(unsigned msg) { return 0; }'
+        check = tu.reviewed_pascal_definition
+        self.assertTrue(check(src, 'INDIRECTDLGPROC'))
+        for symbol in ('_INDIRECTDLGPROC', 'IndirectDlgProc', 'OTHER'):
+            self.assertFalse(check(src, symbol))
+        for bad in (src.replace('pascal', 'cdecl'), src.replace('pascal', '/* pascal */'),
+                    'static ' + src, src.split('{')[0] + ';',
+                    src + '\n' + src.replace('IndirectDlgProc', 'IndirectDlgPROC')):
+            with self.subTest(source=bad):
+                self.assertFalse(check(bad, 'INDIRECTDLGPROC'))
+
     def test_split_items_keeps_member_definition_text_and_names(self):
         source = 'extern int far State;\nstatic char label[] = "x";\nvoid far A(void) { State++; }'
         items = tu.split_items(source)

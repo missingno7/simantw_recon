@@ -356,6 +356,12 @@ def admit(label, publics, source_bytes, flags, profile, summary, verify_only, un
                 return dict(id=ident, admission='PASSED', promotion='NONE (--verify-only)', evidence=relative(path), result=comparison['result'])
             stored = ROOT / 'build/recovered' / (ident + '.obj')
             shutil.copyfile(obj, stored)
+            if language == 'c' and (unit or collect is not None):
+                # Bind the new receipt to the authenticated durable object,
+                # never a duplicate in an isolated compiler job directory.
+                receipt = dict(receipt, object=relative(stored))
+                validate_receipt(receipt)
+                proof['receipt'] = receipt
             proof_path = ROOT / 'evidence/recovery/promotions' / (ident + '.json')
             game = {r['symbol']: r for r in manifest['game_objects']}
             for name, target in targets.items():
@@ -383,7 +389,7 @@ def admit(label, publics, source_bytes, flags, profile, summary, verify_only, un
             # objects plus explicit raw debt.
             from image import build as build_image
             before = build_image(write=False)
-            whole = build_image(manifest=manifest, write=False)
+            whole = build_image(manifest=manifest, recovery=current, write=False)
             if whole['status'] != 'HYBRID_EXACT':
                 raise FormatError('whole-image check failed: ' + '; '.join(whole['problems'][:5]))
             if rework == 'reduce_conflicts' and whole['claim_conflicts']['bytes'] >= before['claim_conflicts']['bytes']:
@@ -542,7 +548,7 @@ def promote_asm_module(path, summary=None, verify_only=False, assembler_version=
                  asm_semantic_summary(text, summary), verify_only, language='asm', assembler_version=assembler_version, rework=True)
 
 
-def promote_data(path, summary=None, verify_only=False, rework=False):
+def promote_data(path, summary=None, verify_only=False, rework=False, collect=None):
     """A data-only module: initialized public data at its MAPSYM addresses."""
     path = path.resolve()
     if not path.is_file():
@@ -552,7 +558,7 @@ def promote_data(path, summary=None, verify_only=False, rework=False):
     text = path.read_text()
     check_source(text, flags)
     # The admitted names are exactly the compiled object's publics (checked in admit).
-    return admit('data_' + re.sub(r'[^A-Za-z0-9_]+', '_', path.stem), None, path.read_bytes(), flags, profile, semantic_summary(text, summary), verify_only, data=True, rework=rework)
+    return admit('data_' + re.sub(r'[^A-Za-z0-9_]+', '_', path.stem), None, path.read_bytes(), flags, profile, semantic_summary(text, summary), verify_only, data=True, rework=rework, collect=collect)
 
 
 def retire_data(source, reason, verify_only=False):
@@ -578,7 +584,7 @@ def retire_data(source, reason, verify_only=False):
         staged = dict(manifest, game_objects=[g for g in manifest['game_objects'] if g['symbol'] not in retired])
         verified = verify(staged, current['targets'], publish=False)
         before = build_image(write=False)
-        whole = build_image(manifest=staged, write=False)
+        whole = build_image(manifest=staged, recovery=current, write=False)
         if whole['status'] != 'HYBRID_EXACT':
             raise FormatError('whole-image check failed after retirement')
         if whole['debt_total'] > before['debt_total']:

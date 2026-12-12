@@ -90,6 +90,38 @@ RESTART = re.compile(r"(?m)^input\.c\(\d+\) : warning C4713: GetMyDis: INTERNAL 
                      r"[ \t]+\(compiler file '@\(#\)reg86\.c:1\.26', line 1022\)\r?$")
 
 
+# One measured pair, in this order, with these exact compiler and source
+# locations. A single restart or another occurrence is not this case.
+BITMAP_RESTARTS = (('CopyBitmap2', 451), ('CopyMonoBitmap', 510))
+BITMAP_LOG = ''.join(
+    f"input.c({line}) : warning C4713: {name}: INTERNAL COMPILER ERROR; restarting\n"
+    "\t\t(compiler file '@(#)grammar.c:1.147', line 155)\n"
+    "\t\tContact Microsoft Product Support Services\n"
+    for name, line in BITMAP_RESTARTS)
+
+
+def checked_restarts(real, emulated):
+    def extract(log):
+        log = log.replace('\r\n', '\n')
+        single = RESTART.search(log)
+        if single:
+            rest = RESTART.sub('', log, count=1)
+            events = [('GetMyDis', int(re.search(r'\((\d+)\)', single[0])[1]), single[0])]
+        elif '\n' + BITMAP_LOG in '\n' + log:
+            rest = log.replace(BITMAP_LOG, '', 1)
+            events = [(name, line, BITMAP_LOG) for name, line in BITMAP_RESTARTS]
+        else:
+            rest, events = log, []
+        if re.search('error|ignor|C4713', rest, re.I):
+            raise FormatError('compiler error or unexpected restart: ' + log)
+        return events
+
+    events = extract(real)
+    if events != extract(emulated):
+        raise FormatError('C4713 restart differs between compiler and emulation')
+    return [dict(warning='C4713', function=name, source_line=line) for name, line, _ in events]
+
+
 def authentic(source, flags, out, logs=None):
     """Private one-shot pilot runner. compiler.compile_source uses shared scratch."""
     if not all(re.fullmatch(r'/[A-Za-z0-9_]+', flag) for flag in flags):
@@ -132,13 +164,13 @@ def authentic(source, flags, out, logs=None):
                 if process.poll() is None:
                     process.kill()
         log = (work / 'JOB.LOG').read_text(encoding='latin1') if (work / 'JOB.LOG').exists() else ''
-        if (fail.exists() or not done.exists() or done.read_bytes().strip() != b'ok'
-                or not log or re.search('error|ignor', RESTART.sub('', log, count=1), re.I)):
+        if fail.exists() or not done.exists() or done.read_bytes().strip() != b'ok' or not log:
             raise FormatError('DOSBox compile failed or incomplete: ' + log)
+        events = checked_restarts(log, (logs or {}).get('c2_emu', ''))
         if logs is not None:
             logs['dosbox'] = log
-            if RESTART.findall(log) != RESTART.findall(logs.get('c2_emu', '').replace('\r\n', '\n')):
-                raise FormatError('C4713 restart differs between compiler and emulation')
+            if events:
+                logs['restarts'] = events
         return (work / 'OUTPUT.OBJ').read_bytes()
 
 
