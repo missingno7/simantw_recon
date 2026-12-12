@@ -22,6 +22,7 @@ validates). Chain words come from NE relocation metadata, never from an object. 
 HYBRID_EXACT only when it equals the oracle byte for byte; raw debt is explicit
 and is never recovery credit.
 """
+import sdk_runtime
 import re
 import argparse
 import json
@@ -357,6 +358,9 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
         raise FormatError('scaffold correction is an isolated baseline check only')
     records = recovery.get('unit_transfers', [])
     involved = {rec[k] for rec in records for k in ('donor', 'receiver')}
+    if 'message_suffix' in recovery:
+        import sdk_messages
+        involved.update(sdk_messages.BUNDLE)
     measured = {}
     initialized = []
     cuts = {}
@@ -371,7 +375,7 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
         digest = identity(ROOT / path)['sha256']
         if digest in seen:
             continue
-        module = omf.parse((ROOT / path).read_bytes())
+        module = (sdk_runtime.parse if kind == 'RUNTIME' else omf.parse)((ROOT / path).read_bytes())
         o = add_owner(kind, ', '.join(sorted(symbols_of[path])) if kind == 'C' else label)
         seen[digest] = o
         try:
@@ -397,6 +401,16 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
         if digest in involved:
             measured[digest] = module, comparison, placed
         initialized.append((digest, path, o, placed))
+
+    if 'message_suffix' in recovery:
+        try:
+            folded, suffix = sdk_messages.fold(measured, symbols, recovery)
+            if cuts.keys() & folded.keys():
+                raise FormatError('duplicate SDK trim')
+            cuts.update(folded)
+            initialized.append(('caption-tail', '', add_owner('C', 'retained __caption suffix'), suffix))
+        except FormatError as exc:
+            problems.append('SDK caption exchange: ' + str(exc))
 
     approvals = {}
     try:

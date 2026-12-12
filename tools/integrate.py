@@ -12,6 +12,7 @@ The existing tools resolve ROOT from their own file locations. Run them in a
 private build tree, including their locks, DOS volumes and compiler cache.
 Only a supervisor publication installs the validated outputs under the live lock.
 """
+import sdk_runtime
 import argparse
 from contextlib import nullcontext
 import json
@@ -344,7 +345,7 @@ def preflight(spec, proof, winner, manifest):
     def regenerate(row):
         path = ROOT / row['object']
         require(identity(path) == row['identity'], 'object drift ' + str(path))
-        module = omf.parse(path.read_bytes())
+        module = (sdk_runtime.parse if 'member_sha256' in row else omf.parse)(path.read_bytes())
         comparison, placed = image.regenerate(module, raw, exe, symbols, imports)
         return module, comparison, placed
 
@@ -383,7 +384,7 @@ def preflight(spec, proof, winner, manifest):
     chains = {k for k in candidate.keys() - prior.keys() if candidate[k][1]}
     if chains:
         for row in {r['identity']['sha256']: r for r in kept + manifest['runtime_objects']}.values():
-            module = omf.parse((ROOT / row['object']).read_bytes())
+            module = (sdk_runtime.parse if 'member_sha256' in row else omf.parse)((ROOT / row['object']).read_bytes())
             _, placed = image.regenerate(module, raw, exe, symbols, imports)
             shared = chains.intersection(placed)
             if shared:

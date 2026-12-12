@@ -1,6 +1,7 @@
 """Verify built recovery artifacts separately from construction."""
 from common import ROOT,read_json,write_json,fixture,identity,FormatError
 from compiler import validate_receipt
+import sdk_runtime
 import assembler
 from matcher import compare
 from recovery_gate import check_member,check_coverage,check_data_member
@@ -58,7 +59,7 @@ def verify(manifest=None,recipes=None,publish=True):
     if len(manifest['runtime_objects'])!=len(ledger['members']):raise FormatError('incomplete runtime build')
     for row,member in zip(manifest['runtime_objects'],ledger['members']):
         if identity(ROOT/row['object'])!=row['identity'] or row['identity']['sha256']!=member['member_sha256']:raise FormatError('changed runtime member')
-        result=compare_member(omf.parse((ROOT/row['object']).read_bytes()),raw,n,s,imports,allow_data=True)
+        result=compare_member(sdk_runtime.parse((ROOT/row['object']).read_bytes()),raw,n,s,imports,allow_data=True)
         if not result or result['result'] not in good:raise FormatError('runtime mismatch '+row['member'])
         runtime.append(dict(member=row['member'],object=row['object'],identity=row['identity'],comparison=result))
     if set(row['symbol'] for row in game)!=set(recipes):raise FormatError('incomplete game build')

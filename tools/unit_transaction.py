@@ -1,5 +1,6 @@
 """Audit one or more full units as a single replacement in integrate's private copy."""
 from pathlib import Path
+import sdk_runtime
 import json
 import os
 
@@ -108,7 +109,7 @@ def review(requests, prepared):
     def decode(row):
         path = ROOT / row['object']
         require(identity(path) == row['identity'], 'object drift ' + str(path))
-        module = omf.parse(path.read_bytes())
+        module = (sdk_runtime.parse if 'member_sha256' in row else omf.parse)(path.read_bytes())
         comparison, placed = image.regenerate(module, raw, exe, symbols, imports)
         gaps = scaffold.get(row['object'], ())
         if gaps:

@@ -233,6 +233,19 @@ def _verified_runtime_contribution(member_name,segment_name):
                 if c.get('segment')==segment_name and c.get('original_segment')==10]
  return contributions[0] if len(contributions)==1 else None
 
+def _strgtod_self(row,module,part,start,end):
+ # A second verification sees this very contribution in the prior report.
+ # Ignore only its authenticated row and exact span, never a neighbour.
+ manifest,_,ledger,_=_VERIFIED_RUNTIME_LAYOUT
+ digest=module['sha256']
+ rows=[r for r in manifest['runtime_objects'] if r['member_sha256']==digest]
+ owned=[r for r in ledger['members'] if r['member_sha256']==digest]
+ return (len(rows)==len(owned)==1 and row.get('member')==module['name']==rows[0]['member']
+         and row.get('object')==rows[0]['object'] and row.get('identity')==rows[0]['identity']
+         and rows[0]['identity']['sha256']==digest and identity(ROOT/row['object'])==row['identity']
+         and part.get('segment')=='_DATA' and part.get('original_segment')==10
+         and part.get('original_offset')==start and part.get('length')==end-start)
+
 def _runtime_private_data_layout(m,names,placements,raw,n,s,imports):
  """Place strgtod _DATA only in its MAPSYM/link-order-bounded gap."""
  candidate_rows=_runtime_member_metadata(m)
@@ -275,6 +288,8 @@ def _runtime_private_data_layout(m,names,placements,raw,n,s,imports):
   for section in ('game','runtime'):
    for objrow in _VERIFIED_RUNTIME_LAYOUT[1].get(section,[]):
     for c in objrow.get('comparison',{}).get('contributions',[]):
+     if section=='runtime' and _strgtod_self(objrow,cm,c,start,upper):
+      continue
      if c.get('original_segment')==10:
       a=c.get('original_offset',0);b=a+c.get('length',0)
       if max(a,start)<min(b,upper):return {},[],['admitted contribution intersects inferred strgtod _DATA gap']
@@ -352,6 +367,33 @@ def unnamed_code_entry(raw,n,s,segment,address):
   if end>address or end<=pos:return None
   pos=end
 
+def _syserr_pointer(m,n,anchors,placements,f,group,target,add):
+ # syserr has two independently anchored publics bracketing the pointer
+ # table. Demand exact LOC3 starts, initialized text and one NE selector.
+ si,p=f['segment'],f['offset']
+ if (m.get('sha256')!='e69df544dd5695d067f6701d3784a3f6643e47c1c2be0d8f3a8618916e6355a9' or
+     group['name']!='DGROUP' or si not in group['segments'] or
+     f['frame_method']!=1 or f['target_method']!=0 or f['target_index']!=si or
+     f['location_type']!=3 or f['width']!=4 or f['self_relative'] or f['displacement'] or
+     len(m['fixups'])!=38 or {g['offset'] for g in m['fixups'] if g['segment']==si}!=set(range(308,460,4))):
+  return False
+ sg,base=placements[si]
+ if sg!=10 or n['segments'][sg-1]['kind']!='DATA':return False
+ if set(anchors[si])!={(10,base,'_sys_errlist'),(10,base,'_sys_nerr')}:return False
+ ss=m['segments'][si-1]
+ data=bytes.fromhex(ss['data_hex'])
+ if (ss['name']!='_DATA' or ss['class']!='DATA' or ss['initialized_ranges']!=[[0,462]]
+     or data[460:]!=b'\x25\0' or not 0<=add<308 or (add and data[add-1])
+     or not b'\0' in data[add:308] or target!=dict(kind='internal',segment=10,offset=base+add)
+     or any(g is not f and g['offset']<p+4 and g['offset']+g['width']>p for g in m['fixups'])):
+  return False
+ site=base+p
+ hits=[(q,r) for r in n['segments'][sg-1]['relocations'] for q in r['sites']
+       if q<site+4 and q+r['width']>site]
+ return (len(hits)==1 and hits[0][0]==site+2 and hits[0][1]['width']==2
+         and hits[0][1]['source_type']==2 and not hits[0][1]['additive']
+         and hits[0][1]['target']==dict(kind='internal',segment=10,offset=0))
+
 def _public_dgroup_pointer(m,n,anchors,placements,f,group,target,add):
  # A public FAR_DATA initializer is anchored independently of the group
  # frame. Neither this LOC3 nor its selector can supply the _DATA base.
@@ -382,6 +424,72 @@ def _public_dgroup_pointer(m,n,anchors,placements,f,group,target,add):
  return (q==site+2 and r['source_type']==2 and r['width']==2 and not r['additive']
          and r['target']==dict(kind='internal',segment=10,offset=0))
 
+# SDK 3.00 joint XI/XP placements. No byte-pattern scans.
+VECTORS = {
+ '927f70f0365152dfce04720b787f81ba7bd786a05df7d1fb8e0c9bcd1e9c01be': 'float',
+ '3b58db44e2a8edb1c402056cf3907a80960dafa5cb4615dc90854a8f55e6a84c': 'math',
+ '3f282e819bfa93fd9587ddd3978dc7a40695ba767652caaf32188bf01f2b7c24': 'flush',
+}
+
+
+def _sdk_vectors(m,raw,n,s,names,placements):
+ # crt0dat's public __fpinit is two bytes into a 14-byte CDATA.
+ # The start of DBDATA bounds the other side of the XI/XP block.
+ def unique(name,seg):
+  locs=names.get(name,set())
+  if len(locs)!=1 or next(iter(locs))[0]!=seg:raise FormatError('missing or ambiguous '+name)
+  return next(iter(locs))[1]
+ def require(ok,message):
+  if not ok:raise FormatError('SDK vectors: '+message)
+ dg=n['segments'][9]
+ def ptr(off):
+  require(0<=off<=dg['logical_size']-4,'pointer outside DGROUP')
+  hits=[(q,r) for r in dg['relocations'] for q in r['sites'] if q<off+4 and q+r['width']>off]
+  require(len(hits)==1,'ambiguous loader role')
+  q,r=hits[0]
+  require(q==off+2 and r['source_type']==2 and r['width']==2 and not r['additive']
+          and r['target']==dict(kind='internal',segment=4,offset=0),'not a code selector')
+  at=dg['file_offset']+off
+  return int.from_bytes(raw[at:at+2],'little')
+ rows=_runtime_layout_modules()
+ group={VECTORS[row['module']['sha256']]:row['module'] for row in rows
+        if row['library_order'] in (0,1) and row['module']['sha256'] in VECTORS}
+ kind=VECTORS[m['sha256']]
+ require(len(group)==3 and group[kind]==m,'unreviewed member or changed records')
+ crt=[r['module'] for r in rows if r['library_order']==0 and r['ordinal']==2]
+ require(len(crt)==1 and any(p['name']=='__fpinit' and p['offset']==2 and
+         crt[0]['segments'][p['segment']-1]['name']=='CDATA' and
+         crt[0]['segments'][p['segment']-1]['length']==14 for p in crt[0]['publics']),'CDATA anchor')
+ start=unique('__fpinit',10)+12
+ stop=unique('___aDBswpflg',10)
+ require(stop==start+12 and dg['kind']=='DATA' and n['segments'][3]['kind']=='CODE','XI/XP bounds')
+ slots=[ptr(i) for i in range(start,stop,4)]
+ # The absolute fltused public cannot anchor code. Resolve its initializer
+ # by the remaining vector, then require the independently named successor
+ # and all six externs of its data table, plus both copy operands.
+ fp=group['float']
+ require([p['offset'] for p in s['absolute_symbols'] if p['name']=='__fltused']==[0x9876],
+         'absolute __fltused')
+ math=unique('_matherr',4)
+ flush=unique('_flushall',4)
+ require(slots[1:]==[math+19,flush] and len(set(slots))==3,'math and flush targets')
+ require(slots[0]+fp['segments'][0]['length']==unique('__fptrap',4),'FP initializer end')
+ data=unique('_sys_nerr',10)+2
+ require(data+24==unique('__adbgmsg',10),'FP table bounds')
+ entries=[f for f in fp['fixups'] if f['segment']==2]
+ require(len(entries)==6 and {f['offset'] for f in entries}==set(range(0,24,4)),'FP table shape')
+ for f in entries:
+  require(ptr(data+f['offset'])==unique(f['target']['name'],4),'FP table target')
+ at=n['segments'][3]['file_offset']+slots[0]
+ require(int.from_bytes(raw[at+7:at+9],'little')==data and
+         int.from_bytes(raw[at+10:at+12],'little')==unique('__cfltcvt_tab',10),'FP copy operands')
+ if kind=='float':return {1:(4,slots[0]),2:(10,data),4:(10,start)}
+ if kind=='math':
+  require(placements.get(1)==(4,math),'matherr code anchor')
+  return {4:(10,start+4)}
+ require(placements.get(2)==(10,unique('__cflush',10)),'cflush data anchor')
+ return {4:(10,start+8)}
+
 def compare_member(m,raw,n,s,imports,allow_data=False):
  names=defaultdict(set)
  absolute={p['name']:p['offset'] for p in s['absolute_symbols']}
@@ -410,6 +518,14 @@ def compare_member(m,raw,n,s,imports,allow_data=False):
                  %(m['segments'][si-1]['name'],', '.join('%s implies base %d:%04X'%(nm,sg,off&0xFFFF) for sg,off,nm in by)))
   else:placements[si]=aa[0][:2]
  if issues:return {'result':'RULED_OUT_MEMBER','issues':issues,'anchors':dict(anchors)}
+ vector_layout={}
+ if m.get('sha256') in VECTORS:
+  try:vector_layout=_sdk_vectors(m,raw,n,s,names,placements)
+  except FormatError as exc:
+   return dict(result='RULED_OUT_MEMBER',issues=[str(exc)],anchors=dict(anchors))
+  for i,base in vector_layout.items():
+   if placements.setdefault(i,base)!=base:raise FormatError('conflicting SDK vector placement')
+   derived.append(i)
  if not placements:return None
  def reference(si):
   sg,off=placements[si];ss=m['segments'][si-1];ns=n['segments'][sg-1]
@@ -533,6 +649,12 @@ def compare_member(m,raw,n,s,imports,allow_data=False):
     frame_ok=True
    if f['location_type']==3 and group and _public_dgroup_pointer(m,n,anchors,placements,f,group,target,add):
     frame_ok=True
+   if (vector_layout and si==4 and ss['name']=='XI' and f['location_type']==3
+       and f['frame_method']==0 and f['frame_index']==f['target_index']==1
+       and f['target_method']==0 and target and target['segment']==4):
+    frame_ok=True
+   if f['location_type']==3 and group and _syserr_pointer(m,n,anchors,placements,f,group,target,add):
+    frame_ok=True
    if stand_in is not None:
     # A near call from compared code to a static stand-in in the reserved
     # scaffold segment stands for a call to an unrecovered, unnamed static
@@ -654,6 +776,7 @@ def compare_member(m,raw,n,s,imports,allow_data=False):
   # Recount after the pairing pass: unpaired offsets lose their masked bytes.
   fixequal=sum(r['equal'] for name,si,fixrows,far_offsets,mask in pending_far_offsets for r in fixrows)
  return {'result':'STRONGLY_SUPPORTED_MEMBER' if not issues and (derived or link_evidence or helper_calls) else 'CONFIRMED_MEMBER' if not issues else 'NO_COMPLETE_MATCH',
+  **({'sdk_vector_layout':vector_layout} if vector_layout else {}),
   **({'private_far_evidence':far_evidence} if far_evidence else {}),
   'issues':issues,'placements':{str(k):list(v) for k,v in placements.items()},'private_constraint_placements':derived,'link_order_placements':link_evidence,'anchors':dict(anchors),'contributions':details,
   'literal_compared':total,'literal_equal':equal,'fixups_equal':fixequal,'fixups_total':len(m['fixups']),
