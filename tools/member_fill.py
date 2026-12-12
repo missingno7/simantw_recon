@@ -8,6 +8,18 @@ eligibility to reviewed objects and checks placement, never supplies bytes.
 from common import FormatError
 
 REVIEW = {
+    # /Zi counterparts. The same placement and gap proof still applies.
+    ('5014316200ed6b4605262300d3014a9e0dadca3615eea40016e8fb0b8c8a8a3a', '_DATA'): (10, 5178, 196),
+    ('8f4a6c0c2af79cc5f8b7869f85739751b77a84874bf27e70ec439ff0334c735f', '_DATA'): (10, 7038, 62),
+    ('09dcf768ff14917556a44db9a50faf43293a81c56e61100e9a858e361967c0f1', '_DATA'): (10, 47668, 174),
+    ('1a30df03111ae57b9d68c8da4a1211dab403c81c3635fca1b5b6a64401d86e54', 'INPUT8_DATA'): (9, 29232, 40),
+    ('1a30df03111ae57b9d68c8da4a1211dab403c81c3635fca1b5b6a64401d86e54', '_DATA'): (10, 47842, 38),
+    ('22c121b5c9751ef00b579b240ff07acf05b3f6e03de882391bd8f843c8491172', 'CONST'): (10, 50092, 80),
+    ('46c6d850b67bb89776045b0c255c24add387f34c4f0cb6898012e83985c59260', '_DATA'): (10, 5624, 142),
+    ('2110d78f87ca8141ebf91d0ad49fd805496098a8269ce954fc71083267cf1284', '_DATA'): (10, 8980, 85),
+    ('9f9a5490e77d8e16585e5caab762714c5303977f4f1e738f4c29204b829d948f', '_DATA'): (10, 48396, 268),
+    # M0 refit. Identical anchored _DATA, still only [691,692) and [869,870).
+    ('1ef9bbb62734941f1bdab6279f17b77246d94c5b0e60bc9fc793e93ccc8b29df', '_DATA'): (10, 0x0010, 2121),
     ('41e7d2b275ce8ca7091ab2db28d1be34025e51346db6f00f9d0489095f2f3017', '_DATA'): (10, 0x0010, 2121),
     ('f400ea6ad6e4f94c70e9499f21deee6f0281b3e449d99f24df7138f685b3184d', '_DATA'): (10, 0x098A, 357),
     ('e3c7eb77ffb25618039dae912d4ee62018e584560e5fb35ac5a38017f26beca5', '_DATA'): (10, 0x0AF0, 2378),
@@ -51,7 +63,7 @@ def candidates(module, comparison, raw, exe, sym):
         i = c['segment_index']
         part = module['segments'][i-1]
         kind, acbp = {'_DATA': ('DATA', 0x48), 'CONST': ('CONST', 0x48),
-                      'INPUT6_DATA': ('FAR_DATA', 0x68)}[c['segment']]
+                      'INPUT6_DATA': ('FAR_DATA', 0x68), 'INPUT8_DATA': ('FAR_DATA', 0x68)}[c['segment']]
         require(comparison['result'] in ('CONFIRMED_MEMBER', 'STRONGLY_SUPPORTED_MEMBER')
                 and not comparison['issues'] and not comparison['scaffold_segments']
                 and (c['original_segment'], c['original_offset'], c['length']) == spec

@@ -19,6 +19,8 @@ def verify(manifest=None,recipes=None,publish=True):
     for row in manifest['game_objects']:
         if identity(ROOT/row['object'])!=row['identity']:raise FormatError('changed built object')
         target=recipes[row['symbol']]
+        if target.get('zi_trial') and row['identity']['sha256']!=target['zi_object']:
+            raise FormatError('different /Zi object from audited migration')
         language=target.get('language','c')
         if language=='asm':
             assembler.validate_receipt(row['receipt'])
@@ -41,6 +43,8 @@ def verify(manifest=None,recipes=None,publish=True):
                  row['receipt'].get('toolchain_lock_sha256'),bool(target.get('scaffold')))
             if key not in members:
                 m=omf.parse((ROOT/row['object']).read_bytes())
+                if language == 'c' and ('/Zi' in target['flags']) != ('codeview' in m):
+                    raise FormatError('recipe CodeView stream mismatch')
                 if method=='data_member':
                     result=check_data_member(m,raw,n,s,imports,{k:v for k,v in recipes.items() if v['source']==target['source']})
                 else:
@@ -59,6 +63,14 @@ def verify(manifest=None,recipes=None,publish=True):
     if len(manifest['runtime_objects'])!=len(ledger['members']):raise FormatError('incomplete runtime build')
     for row,member in zip(manifest['runtime_objects'],ledger['members']):
         if identity(ROOT/row['object'])!=row['identity'] or row['identity']['sha256']!=member['member_sha256']:raise FormatError('changed runtime member')
+        if row['member']=='profc.asm':
+            from zi_batch import PROFC,PROFC_NEW,PROFC_PIN
+            if row['member_sha256']==PROFC_NEW:
+                if (member['library']!=PROFC or row['library']!=PROFC
+                        or identity(ROOT/PROFC)!=member['library_identity']
+                        or member['library_identity']['sha256']!=PROFC_PIN
+                        or (ROOT/row['object']).read_bytes() not in omf.library_modules((ROOT/PROFC).read_bytes())):
+                    raise FormatError('profiler is not the pinned SDK 3.10 member')
         result=compare_member(sdk_runtime.parse((ROOT/row['object']).read_bytes()),raw,n,s,imports,allow_data=True)
         if not result or result['result'] not in good:raise FormatError('runtime mismatch '+row['member'])
         runtime.append(dict(member=row['member'],object=row['object'],identity=row['identity'],comparison=result))

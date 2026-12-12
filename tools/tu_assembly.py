@@ -1718,10 +1718,17 @@ def build_unit(component_id, members=None, layout='preambles-first', overrides=N
             raise FormatError('members resolve to different compiler profiles: ' + str(names))
         profile = next(iter(names))
         unit_id = re.sub(r'[^A-Za-z0-9]+', '_', component_id) + '_%s_%d_reviewed' % (members[0].lstrip('_'), len(members))
+        logical = comp['segment']
+        if profile == 'unit-zi':
+            cat = compiler_profiles.catalog()
+            selected = compiler_profiles.resolve(members[0], cat)['assignment']
+            assignment, = [a for a in cat['assignments'] if a['id']==selected]
+            logical = assignment.get('logical_group', logical)
+            unit_id += '_zi'
         unit_id, folder = reviewed_folder(unit_id, path, fresh_review)
         (folder / 'unit.c').write_text(text, encoding='latin1')
         spec = dict(unit=unit_id, component=component_id, segment=comp['segment'], members=members, sources={'*': dict(source=unit_source, basis='REVIEWED_UNIT_SOURCE', identity=identity(path))},
-                    profile=profile, flags=compiler_profiles.profile_flags(profile, comp['segment']), layout='reviewed', overrides={}, reason=reason, created=timestamp(),
+                    profile=profile, flags=compiler_profiles.profile_flags(profile, logical), layout='reviewed', overrides={}, reason=reason, created=timestamp(),
                     topology=dict(join_evidence=comp.get('join_evidence'), range=comp['range']), status='COMPOSED', source=(folder / 'unit.c').relative_to(ROOT).as_posix(), source_identity=identity(folder / 'unit.c'))
         if scaffold:
             spec['scaffold'] = reviewed_scaffold(text, members, comp['publics'])

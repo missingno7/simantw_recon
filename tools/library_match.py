@@ -790,6 +790,7 @@ def compare_member(m,raw,n,s,imports,allow_data=False):
  return {'result':'STRONGLY_SUPPORTED_MEMBER' if not issues and (derived or link_evidence or helper_calls) else 'CONFIRMED_MEMBER' if not issues else 'NO_COMPLETE_MATCH',
   **({'sdk_vector_layout':vector_layout} if vector_layout else {}),
   **({'private_far_evidence':far_evidence} if far_evidence else {}),
+  **({'codeview':m['codeview']} if 'codeview' in m else {}),
   'issues':issues,'placements':{str(k):list(v) for k,v in placements.items()},'private_constraint_placements':derived,'link_order_placements':link_evidence,'anchors':dict(anchors),'contributions':details,
   'literal_compared':total,'literal_equal':equal,'fixups_equal':fixequal,'fixups_total':len(m['fixups']),
   'publics':[p['name'] for p in m['publics']],'scaffold_segments':scaffold,'helper_stand_in_calls':[call for call,rows,index in helper_calls]}

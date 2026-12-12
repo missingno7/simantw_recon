@@ -31,7 +31,8 @@ from matcher import unique_symbol
 
 def options(source, segment, profile, extra, symbols):
     group = next((s for s in symbols['segments'] if s['name'] == segment), None)
-    if not group or not re.fullmatch(r'\w+', segment, re.ASCII):
+    logical = profile in ('unit', 'unit-zi') and any(v[3]==segment for v in profiles.PACKED_ZI.values())
+    if not (group or logical) or not re.fullmatch(r'\w+', segment, re.ASCII):
         raise FormatError('unknown segment ' + segment)
     if not profile:
         names = {p['name'] for p in group['symbols']}
@@ -288,7 +289,12 @@ def main(argv=None):
         real = authentic(source, flags, out, logs)
         if obj != real:
             raise FormatError(f'objects differ: emulated {sha256(obj)}, DOSBox {sha256(real)}')
-    result = report(omf.parse(obj), symbols, args.segment)
+    module = omf.parse(obj)
+    if ('/Zi' in flags) != ('codeview' in module):
+        raise FormatError('CodeView stream does not match the requested profile')
+    result = report(module, symbols, args.segment)
+    if 'codeview' in module:
+        result['codeview'] = module['codeview']
     result.update(profile=profile, flags=flags, real=args.real, object_sha256=sha256(obj),
                   source_sha256=sha256(source), logs=logs)
     if out:

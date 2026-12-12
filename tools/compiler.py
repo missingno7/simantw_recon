@@ -28,7 +28,9 @@ def _compile_source(source,flags,compiler='msc600a'):
         # Mount only construction/tool directories; no original assets.
         win=ROOT/'toolchain/win31';runner=ROOT/'toolchain/dosbox-x/bin/x64/Release/dosbox-x.exe'
         shutil.copyfile(ROOT/'toolchain/CAPCL.COM',directory/'CAPCL.COM')
-        (directory/'GO.BAT').write_text('@echo off\nset PATH=T:\\BIN;C:\\WINDOWS\nset TMP=W:\\\nset TEMP=W:\\\nW:\necho ready > HOST.RDY\necho start > CL.BEG\nCAPCL /c /FoOUT.OBJ '+' '.join(flags)+' INPUT.C > LOG.TXT\nif errorlevel 1 echo FAILED > FAILED.TXT\necho finished > DONE.TXT\nexit\n')
+        # The object filename is embedded in S_OBJNAME. Keep it byte-stable.
+        output = 'OUTPUT.OBJ' if '/Zi' in flags else 'OUT.OBJ'
+        (directory/'GO.BAT').write_text('@echo off\nset PATH=T:\\BIN;C:\\WINDOWS\nset TMP=W:\\\nset TEMP=W:\\\nW:\necho ready > HOST.RDY\necho start > CL.BEG\nCAPCL /c /Fo'+output+' '+' '.join(flags)+' INPUT.C > LOG.TXT\nif errorlevel 1 echo FAILED > FAILED.TXT\necho finished > DONE.TXT\nexit\n')
         conf='[sdl]\noutput=surface\nshowmenu=false\n[mixer]\nnosound=true\n[dosbox]\nmemsize=32\nmachine=svga_s3\n[cpu]\ncore=normal\ncputype=486\ncycles=200000\n[autoexec]\n'
         conf+=f'mount c "{win}"\nmount t "{ROOT/config["bin"].rsplit("/",1)[0]}"\nmount w "{directory}"\nc:\nset PATH=C:\\WINDOWS;T:\\BIN\nC:\\WINDOWS\\WIN /3 W:\\GO.BAT\nexit\n'
         (directory/'RUN.CONF').write_text(conf)
@@ -50,7 +52,7 @@ def _compile_source(source,flags,compiler='msc600a'):
         command=[str(ROOT/lock['runner']),'-d',str(ROOT/config['bin']/'CL.EXE'),'/c','/FoOUT.OBJ']+flags+['INPUT.C']
         r=subprocess.run(command,cwd=directory,env=env,capture_output=True,timeout=30)
     (directory/'stdout.txt').write_bytes(r.stdout);(directory/'stderr.txt').write_bytes(r.stderr)
-    obj=directory/'OUT.OBJ'
+    obj=directory/(output if config.get('runner')=='win31-dosbox-x' else 'OUT.OBJ')
     receipt={'source':source,'source_identity':identity(src),'compiler':compiler,'flags':flags,
              'toolchain_lock_sha256':sha256((ROOT/'layout/toolchain.json').read_bytes()),
              'command':command,'exit_code':r.returncode,'stdout':r.stdout.decode('latin1'),'stderr':r.stderr.decode('latin1'),
@@ -92,17 +94,18 @@ def _compile_session(jobs, compiler='msc700', timeout=None):
     if config.get('runner')!='win31-dosbox-x':raise FormatError('batch runner requires Win3.x compiler')
     directory=Path(tempfile.mkdtemp(prefix='Q',dir=ROOT/'build'))
     shutil.copyfile(ROOT/'toolchain/CAPCL.COM',directory/'CAPCL.COM')
+    stable=any('/Zi' in j['flags'] for j in jobs)
     lines=['@echo off','set PATH=T:\\BIN;C:\\WINDOWS','set TMP=W:\\','set TEMP=W:\\','W:','echo ready > W:\\HOST.RDY']
     for i,job in enumerate(jobs):
         stem='J%04d'%i
         flags=job['flags']
         if any(any(c in f for c in '\r\n><&|') for f in flags):raise FormatError('unsafe compiler flag')
-        jobdir=directory/('B%04d'%(i//64));jobdir.mkdir(exist_ok=True)
+        jobdir=directory/('B%04d'%(i if stable else i//64));jobdir.mkdir(exist_ok=True)
         # TMP stays W:\ (length 3): the TMP path length shifts C2's heap phase (MSC7-M5/M6) and
         # W:\B0000 (length 8) broke two admitted /Oegilw units. Jobs run sequentially, so one TMP is safe.
-        if i%64==0:lines += ['cd W:\\'+jobdir.name]
-        shutil.copyfile(ROOT/job['source'],jobdir/(stem+'.C'))
-        compile_command='W:\\CAPCL /c /Fo'+stem+'.OBJ '+' '.join(flags)+' '+stem+'.C > '+stem+'.LOG'
+        if stable or i%64==0:lines += ['cd W:\\'+jobdir.name]
+        shutil.copyfile(ROOT/job['source'],jobdir/(('INPUT' if stable else stem)+'.C'))
+        compile_command='W:\\CAPCL /c /Fo'+('OUTPUT' if stable else stem)+'.OBJ '+' '.join(flags)+' '+('INPUT' if stable else stem)+'.C > '+stem+'.LOG'
         worker=['echo start > '+stem+'.BEG',compile_command,'if errorlevel 1 goto failed','echo finished > '+stem+'.END','goto end',':failed','echo FAILED > '+stem+'.ERR',':end']
         (jobdir/(stem+'.BAT')).write_text('\n'.join(worker)+'\n')
         lines.append('call W:\\'+jobdir.name+'\\'+stem+'.BAT')
@@ -125,11 +128,11 @@ def _compile_session(jobs, compiler='msc700', timeout=None):
         process.wait()
     results=[]
     for i,job in enumerate(jobs):
-        stem='J%04d'%i;jobdir=directory/('B%04d'%(i//64));obj=jobdir/(stem+'.OBJ');log=jobdir/(stem+'.LOG')
+        stem='J%04d'%i;jobdir=directory/('B%04d'%(i if stable else i//64));obj=jobdir/(('OUTPUT' if stable else stem)+'.OBJ');log=jobdir/(stem+'.LOG')
         done=(jobdir/(stem+'.END')).exists()
         error=jobdir/(stem+'.ERR')
         failed=error.exists() and error.stat().st_size>0
-        receipt=dict(source=job['source'],source_identity=identity(jobdir/(stem+'.C')),compiler=compiler,
+        receipt=dict(source=job['source'],source_identity=identity(jobdir/(('INPUT' if stable else stem)+'.C')),compiler=compiler,
                      flags=job['flags'],toolchain_lock_sha256=sha256((ROOT/'layout/toolchain.json').read_bytes()),
                      command=command,compile_command=(jobdir/(stem+'.BAT')).read_text().splitlines()[1],batch_index=i,
                      batch_directory=directory.relative_to(ROOT).as_posix(),configuration_identity=identity(directory/'RUN.CONF'),queue_identity=identity(directory/'GO.BAT'),exit_code=0 if done and not failed and obj.exists() else 1,
@@ -187,7 +190,7 @@ def persistent_enabled(compiler):
 
 
 def compile_source(source,flags,compiler='msc600a'):
-    if persistent_enabled(compiler):
+    if '/Zi' not in flags and persistent_enabled(compiler):
         from compiler_service import compile_jobs
         obj,receipt=compile_jobs([dict(source=source,flags=flags)])[0]
         if obj is None or receipt['exit_code']:raise FormatError('compiler failed: '+receipt['stdout'])
@@ -196,6 +199,11 @@ def compile_source(source,flags,compiler='msc600a'):
 
 
 def compile_batch(jobs,compiler='msc700',timeout=None,session_limit=96):
+    jobs = list(jobs)
+    if any('/Zi' in job['flags'] for job in jobs):
+        # One DOS directory per job keeps CodeView filenames stable.
+        with compiler_lock():
+            return _compile_batch(jobs, compiler, timeout, min(session_limit, 32))
     if persistent_enabled(compiler):
         from compiler_service import compile_jobs
         return compile_jobs(list(jobs))

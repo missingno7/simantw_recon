@@ -18,7 +18,7 @@ class ComponentProfileTests(unittest.TestCase):
         component = None
         for unit in topology['units']:
             for comp in unit['components']:
-                names = {cp.resolve(p, cat)['name'] for p in comp['publics']}
+                names = {cp.resolve(p, cat, historical=True)['name'] for p in comp['publics']}
                 if len(comp['publics']) >= 2 and names == {cat['default_profile']}:
                     component = comp
                     break

@@ -5,6 +5,7 @@ against the original executable, checks catalogued compiler profiles, replays
 an exact control through the compiler cache and checks the persistent-service
 evidence. Writes build/validation/report.json and refreshes docs/progress.json.
 """
+from contextlib import nullcontext
 import json
 import re
 import subprocess
@@ -15,7 +16,7 @@ from publication import publication_lock, recover, timestamp
 CONTROL = '_TooFar'
 
 
-def main():
+def main(*, locked=False):
     output = ROOT / 'build/validation'
     output.mkdir(parents=True, exist_ok=True)
     report = dict(checked=timestamp(), passed=False)
@@ -31,8 +32,8 @@ def main():
 
     import compiler_profiles
     compiler_profiles.validate()
-    with publication_lock():
-        report['publication_journal'] = recover()['status']
+    with nullcontext() if locked else publication_lock():
+        report['publication_journal'] = 'BATCH_LOCKED' if locked else recover()['status']
         from verify_recovery import verify
         verified = verify(publish=True)
     report['recovery'] = {k: v for k, v in verified.items() if k not in ('game', 'runtime')}

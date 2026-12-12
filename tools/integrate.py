@@ -70,6 +70,7 @@ def snapshot(dest, full):
     for tree in trees:
         shutil.copytree(ROOT / tree, dest / tree, ignore=exclude)
     paths = set(read_json(dest / 'layout/toolchain.json')['files'])
+    paths.update(r['library'] for r in read_json(dest / MANIFEST)['runtime_objects'])
     if full:
         # library_match reads the admitted x8fout placement during validation.
         paths.add('build/recovery/verified-objects.json')
@@ -87,7 +88,7 @@ def snapshot(dest, full):
             shutil.copyfile(ROOT / name, path)
 
 
-def control(source, segment, parent, extra, negative=False, allow_neutral=False):
+def control(source, segment, parent, extra, negative=False, allow_neutral=False, replay_code=False):
     label = parent if allow_neutral else (extra or 'profile')
     out = ROOT / 'build/controls' / Path(source).parent.name / label.lstrip('/')
     args = [sys.executable, '-B', 'tools/unit_check.py', source, '--segment', segment,
@@ -111,7 +112,7 @@ def control(source, segment, parent, extra, negative=False, allow_neutral=False)
             rejected = profiles.refuted_unit_control(
                 dict(result=verdict, control_object_hex=result['control_object_hex'],
                      dosbox_sha256=result['object_sha256'], c2_emu_sha256=result['object_sha256']),
-                segment, [row['name'] for row in result['rows']])
+                segment, [row['name'] for row in result['rows']], replay_code=replay_code)
         require(run.returncode == 1 and rejected,
                 'negative control needs a proved contradiction, got ' + verdict)
     else:
@@ -121,13 +122,14 @@ def control(source, segment, parent, extra, negative=False, allow_neutral=False)
     return result
 
 
-def record_trial(folder, comp, parent, extra, previous=None):
+def record_trial(folder, comp, parent, extra, previous=None, profile='unit'):
     source = relative(folder / 'source.c')
     if previous:
-        winner = 'unit'
-        trials = {name: control(source, comp['segment'], name, None, negative=True, allow_neutral=True)
-                  for name in dict.fromkeys(previous.values())}
-        trials[winner] = control(source, comp['segment'], winner, None)
+        segment = comp.get('logical_group', comp['segment'])
+        winner = profile
+        trials = {name: control(source, segment, name, None, negative=True, allow_neutral=True, replay_code=winner=='unit-zi')
+                  for name in dict.fromkeys([*previous.values(), *(['unit'] if winner == 'unit-zi' else [])])}
+        trials[winner] = control(source, segment, winner, None)
     else:
         winner = extra or 'profile'
         trials = {'profile': control(source, comp['segment'], parent, None, negative=bool(extra))}
@@ -152,6 +154,8 @@ def record_trial(folder, comp, parent, extra, previous=None):
                                               for c in comparison.get('contributions', [])],
                                **{k: comparison.get(k) for k in ('result', 'issues', 'literal_equal',
                                   'literal_compared', 'fixups_equal', 'fixups_total', 'placements')})
+        if 'codeview' in result:
+            settings[label]['codeview'] = result['codeview']
         if 'control_object_hex' in result:
             settings[label]['control_object_hex'] = result['control_object_hex']
         if comparison.get('private_far_evidence'):
@@ -171,18 +175,18 @@ def record_trial(folder, comp, parent, extra, previous=None):
     return trials[winner]
 
 
-def previous_profiles(cat, comp):
+def previous_profiles(cat, comp, profile='unit'):
     previous = {}
     for symbol in comp['publics']:
         resolved = profiles.resolve(symbol, cat)
         key, name = resolved['component'], resolved['name']
         require(key in comp['components'] and previous.setdefault(key, name) == name,
                 'component or profile ambiguity for ' + symbol)
-    require('unit' not in previous.values(), 'unit profile already assigned in this scope')
+    require(profile not in previous.values() and 'unit-zi' not in previous.values(), 'unit profile already assigned in this scope')
     return previous
 
 
-def assign_unit(cat, comp, previous, evidence, reason):
+def assign_unit(cat, comp, previous, evidence, reason, profile='unit'):
     """Keep earlier context definitions. Supersede only assignments wholly inside the new scope."""
     cid = comp['id']
     members = set(comp['publics'])
@@ -197,9 +201,11 @@ def assign_unit(cat, comp, previous, evidence, reason):
     require(context['publics'] == comp['publics'] and context['segment'] == comp['segment'],
             'catalogue context differs from topology for ' + cid)
     context['components'] = comp['components']
-    assignment = dict(id='asg-' + cid.replace(':', '-').lower() + '-unit', context=cid, profile='unit',
+    assignment = dict(id='asg-' + cid.replace(':', '-').lower() + '-' + profile, context=cid, profile=profile,
                       symbols=[], strength='STRICT', evidence=evidence, reason=reason,
                       previous_profiles=previous, reviewed=publication.timestamp())
+    if 'logical_group' in comp:
+        assignment['logical_group'] = comp['logical_group']
     if old:
         assignment['supersedes'] = old[0]['id'] if len(old) == 1 else [a['id'] for a in old]
     cat['assignments'] = [a for a in cat['assignments'] if a not in old] + [assignment]
@@ -327,7 +333,7 @@ def proof_scope(spec, proof, winner, current):
     return old
 
 
-def preflight(spec, proof, winner, manifest):
+def preflight(spec, proof, winner, manifest, migration=None):
     current = recipes()
     old = proof_scope(spec, proof, winner, current)
     receipt = proof['receipt']
@@ -368,6 +374,8 @@ def preflight(spec, proof, winner, manifest):
             require(prior.setdefault(key, value) == value, 'prior owners disagree at %04X:%04X' % key)
     new = dict(object=receipt['object'], identity=receipt['object_identity'], receipt=receipt)
     candidate = positions(new)
+    if migration is not None:
+        require(candidate == prior, 'migration changed initialized positions, values or loader roles')
     carried = {}
     if incoming:
         distinct = {r['identity']['sha256']: r for r in kept + manifest['runtime_objects']}
@@ -391,7 +399,7 @@ def preflight(spec, proof, winner, manifest):
                 raise FormatError('new loader-site overlap at %04X:%04X with %s' % (*min(shared), row['object']))
     # Use the same receipt-bound projection for scaffold masks and image.
     from unit_transaction import projected, trial
-    staged, replacement = projected(read_json(ROOT / 'src/recovery.json'), manifest, [trial(proof)])
+    staged, replacement = projected(migration if migration is not None else read_json(ROOT / 'src/recovery.json'), manifest, [trial(proof)])
     require(not image.scaffold_ranges(replacement, staged).get(new['object']),
             'candidate contains masked scaffold data')
     before = image.build(write=False, debt=True, manifest=manifest)
@@ -423,16 +431,18 @@ def prepare(args):
     evidence = [relative(folder / f) for f in ('RESULTS.json', 'REPORT.md', 'source.c')]
     if args.profile:
         name = args.profile
-        previous = previous_profiles(cat, comp)
-        winner = record_trial(folder, comp, None, None, previous)
-        assign_unit(cat, comp, previous, evidence, args.reason)
+        if getattr(args, 'nt', None):
+            comp['logical_group'] = args.nt
+        previous = previous_profiles(cat, comp, name)
+        winner = record_trial(folder, comp, None, None, previous, name)
+        assign_unit(cat, comp, previous, evidence, args.reason, name)
         write_json(profiles.CATALOG, cat)
     else:
         resolutions = [profiles.resolve(n, cat) for n in comp['publics']]
         current = resolutions[0]['name']
         require(all(p['component'] == cid and p['name'] == current for p in resolutions),
                 'component or profile ambiguity for ' + cid)
-        require(current != 'unit', 'unit profile already assigned in this scope')
+        require(current not in ('unit','unit-zi'), 'unit profile already assigned in this scope')
         parent, extra = current, args.extra
         if 'inline_level' in cat['profiles'][current]:
             parent, = cat['profiles'][current]['parents']
@@ -462,7 +472,7 @@ def prepare(args):
     result = {}
     if args.profile:
         settings = read_json(folder / 'RESULTS.json')['settings']
-        result['controls'] = {k: v['outcome'] for k, v in settings.items() if k != 'unit'}
+        result['controls'] = {k: v['outcome'] for k, v in settings.items() if k != name}
         result['diagnostics'] = winner['logs']['c2_emu'].strip()
     result.update(component=cid, unit=unit, id=checked['id'], profile=name, publics=len(comp['publics']),
                   result=checked['result'], object_sha256=winner['object_sha256'], published=False)
@@ -489,11 +499,63 @@ def validate_projection(result, staged, manifest, verified):
     validate_stage(result)
 
 
+def rebind(ledger, old_digest, new_digest):
+    """Retain the exact old donor/range decisions. image.build proves them again."""
+    records = ledger.get('unit_transfers', [])
+    require(old_digest != new_digest and not any(
+        old_digest == r['donor'] or new_digest in (r['donor'], r['receiver']) for r in records),
+        'unexpected migration ownership')
+    changed = [dict(r, receiver=new_digest) if r['receiver']==old_digest else r for r in records]
+    return dict(ledger, unit_transfers=changed), [r for r in changed if r['receiver']==new_digest]
+
+
+def migrate(args, prepared):
+    """Exchange exactly one complete, previously admitted object in the private stage."""
+    import unit_transaction as tx
+    spec, proof, winner, manifest, member = prepared
+    ledger = read_json(ROOT / 'src/recovery.json')
+    old = proof_scope(spec, proof, winner, ledger['targets'])
+    require(args.profile == 'unit-zi' and set(old) == set(spec['members'])
+            and all(t.get('unit') and not t.get('scaffold') and t['comparison']=='member'
+                    and t.get('profile') in ('unit', 'og-ob2') for t in old.values()),
+            'migration requires an entire admitted whole unit')
+    previous = {t['unit'] for t in old.values()}
+    require(len(previous)==1 and len({t['source'] for t in old.values()})==1
+            and {n for n,t in ledger['targets'].items() if t.get('unit') in previous} == set(old),
+            'migration crosses a previous unit boundary')
+    rows = [r for r in manifest['game_objects'] if r['symbol'] in old]
+    digests = {r['identity']['sha256'] for r in rows}
+    require(len(digests)==1, 'migration must retire exactly one object')
+    digest, = digests
+    require(all((r['symbol'] in old) == (r['identity']['sha256']==digest)
+                for r in manifest['game_objects']), 'incomplete migration scope')
+    require(all((t['segment'], t['offset'], t['size']) ==
+                tuple(proof['targets'][n][k] for k in ('segment','offset','size'))
+                for n,t in old.items()), 'migration changes public extent')
+    updated, rebound = rebind(ledger, digest, member['object_sha256'])
+    stats = preflight(spec, proof, winner, manifest, updated)
+    require(stats['before'] == stats['after'], 'migration changed coverage totals')
+    audit = dict(previous_unit=next(iter(previous)), previous_object=digest, transfers=rebound,
+                 members=[proof['id']], initialized=stats['initialized'], new_object=member['object_sha256'])
+    result = dict(stats, deliveries=[member], audit=audit, published=False)
+    if args.publish:
+        tx.finish([args], [prepared], updated, manifest, result)
+    else:
+        staged, replacement = tx.projected(updated, manifest, [tx.trial(proof)])
+        verified = tx.verify(replacement, staged['targets'], publish=False)
+        validate_projection(result, staged, replacement, verified)
+    return result
+
+
 def stage():
     """Only run inside the disposable copy."""
     requests = [argparse.Namespace(**item) for item in read_json(ROOT / 'build/request.json')]
     prepared = [prepare(args) for args in requests]
     args = requests[0]
+    if getattr(args, 'migrate', False):
+        require(len(requests)==1, 'one migration at a time')
+        write_json(ROOT / 'build/result.json', migrate(args, prepared[0]))
+        return
     if args.with_data or args.supersede is not None or len(requests) > 1:
         import unit_transaction
         result = unit_transaction.review(requests, prepared)
@@ -564,7 +626,10 @@ def delivery(args):
     cid = args.component
     require(cid in tu_assembly.topology_units() and re.fullmatch(r'[A-Za-z0-9_]+:[0-9A-Fa-f]{4}', cid),
             'unknown or unsafe component ' + cid)
-    require(not args.through or args.profile == 'unit', '--through requires --profile unit')
+    require(not args.through or args.profile in ('unit','unit-zi'), '--through requires --profile unit')
+    if getattr(args, 'nt', None):
+        require(args.profile == 'unit-zi' and any((v[0], v[3]) == (cid, args.nt)
+                for v in profiles.PACKED_ZI.values()), 'unreviewed /NT group')
     scope = profiles.unit_context(cid, args.through) if args.profile else dict(id=cid, components=[cid])
     require(args.reason.strip() and (args.steered is None or args.steered.strip()), 'empty reason or steering text')
     source = (ROOT / args.source).resolve(strict=True)
@@ -572,10 +637,17 @@ def delivery(args):
     require(source.is_relative_to(ROOT) and source.suffix.lower() == '.c' and report.is_relative_to(ROOT)
             and report.read_bytes().strip(), 'need a repository C source and nonempty worker REPORT.md')
     folder = 'evidence/experiments/units/' + scope['id'].replace(':', '_')
+    if args.profile == 'unit-zi':
+        folder += '_zi'
+        if any(recipes().get(n, {}).get('unit') for n in scope['publics']):
+            require(getattr(args, 'migrate', False), 'use --migrate to replace a landed unit')
     return scope, source, report, folder
 
 
 def integrate(args):
+    if getattr(args, 'migrate', False):
+        require(args.profile == 'unit-zi' and not args.also and not args.with_data and args.supersede is None,
+                '--migrate requires one unit-zi source without other replacements')
     requests = [args]
     data = None
     if args.with_data:
@@ -672,7 +744,9 @@ def main():
     parser.add_argument('--through', help='last complete component of a contiguous --profile unit delivery')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--extra', choices=['/Ob2'])
-    mode.add_argument('--profile', choices=['unit'])
+    mode.add_argument('--profile', choices=['unit', 'unit-zi'])
+    parser.add_argument('--migrate', action='store_true', help='replace one complete admitted unit and reprove all ownership transfers')
+    parser.add_argument('--nt', help='reviewed logical /NT group for a pinned packed unit')
     parser.add_argument('--reason', required=True)
     parser.add_argument('--steered')
     parser.add_argument('--evidence-from', help='directory containing REPORT.md (defaults to source directory)')

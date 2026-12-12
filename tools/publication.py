@@ -68,6 +68,10 @@ def publication_lock(timeout=900):
 
 def recover():
     """Roll back a prepared-but-uncommitted publication. Refuses to overwrite unrelated edits."""
+    batch=ROOT/'build/zi-batch/transaction.json'
+    if batch.exists() and read_json(batch)['status']=='PREPARED':
+        from zi_batch import rollback
+        rollback()
     if not JOURNAL.exists():
         return dict(status='NO_JOURNAL')
     journal = read_json(JOURNAL)

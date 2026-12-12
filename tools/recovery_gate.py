@@ -30,6 +30,14 @@ def _packed_graphics(module, seg, target):
             and _PACKED_GRAPHICS.get(module.get('sha256')) == seg['name'])
 
 
+def _packed_zi(module, seg, target):
+    from compiler_profiles import PACKED_ZI
+    reviewed = PACKED_ZI.get(module.get('sha256'))
+    return (reviewed is not None and 'codeview' in module
+            and seg.get('class') == 'CODE' and seg.get('acbp') == 0x48
+            and (target.get('segment'), target.get('code_segment'), seg.get('name')) == reviewed[1:])
+
+
 def check_coverage(module, symbols, targets, scaffold=False):
     # A scaffolded unit compiles later runs of claimed members into RUNk_TEXT;
     # their placement is still fixed by the MAPSYM anchors of every public.
@@ -41,7 +49,7 @@ def check_coverage(module, symbols, targets, scaffold=False):
         pubs=[p for p in module['publics'] if p['name']==name]
         if len(pubs)!=1 or not 1<=pubs[0]['segment']<=len(module['segments']):raise FormatError('requested public missing/ambiguous: '+name)
         pub=pubs[0];seg=module['segments'][pub['segment']-1]
-        if seg['class']!='CODE' or not (seg['name']==target['code_segment'] or _packed_graphics(module,seg,target) or (scaffold and re.fullmatch(r'RUN\d+_TEXT',seg['name']))):raise FormatError('wrong code group: '+name)
+        if seg['class']!='CODE' or not (seg['name']==target['code_segment'] or _packed_graphics(module,seg,target) or _packed_zi(module,seg,target) or (scaffold and re.fullmatch(r'RUN\d+_TEXT',seg['name']))):raise FormatError('wrong code group: '+name)
         begin=pub['offset'];end=begin+target['size']
         if end>seg['length'] or not any(a<=begin and end<=b for a,b in seg['initialized_ranges']):raise FormatError('incomplete requested function coverage: '+name)
 

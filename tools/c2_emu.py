@@ -462,6 +462,7 @@ class CLFlags:
         self.inline_level = 1
         explicit_inline = False
         self.ga = False
+        self.zi = False
         self.nt = '_TEXT'
         for f in flags:
             u = f.upper()
@@ -469,6 +470,8 @@ class CLFlags:
                 continue
             if u == '/GA':
                 self.ga = True
+            elif f == '/Zi' and not self.zi:
+                self.zi = True
             elif u.startswith('/NT'):
                 self.nt = f[3:]
             elif u.startswith('/OB'):
@@ -495,8 +498,8 @@ class CLFlags:
             # Measured CL 7.00 /Oz pass order (i-flags, full_ga).
             o = o.replace(' -On', '') + ' -Oz'
         win = ' -D_WINDOWS' if self.ga else ''
-        return ('-ef "T:%sBIN%sc1.err" -il "%s" -f "%s.c" -pc %s:/ -Q 24242 -A lfd %s -Ze -G2%s -Gs -W 1 '
-                '-c "%s" %s%s -I"./" ' % (b, b, IL_PREFIX, stem.lower(), b, o, ga, obj, C1_DEFINES, win))
+        return ('-ef "T:%sBIN%sc1.err" -il "%s" -f "%s.c" -pc %s:/ -Q 24242 -A lfd %s -Ze%s -G2%s -Gs -W 1 '
+                '-c "%s" %s%s -I"./" ' % (b, b, IL_PREFIX, stem.lower(), b, o, ' -Zi' if self.zi else '', ga, obj, C1_DEFINES, win))
 
     def c2(self):
         b = chr(92)
@@ -504,14 +507,14 @@ class CLFlags:
         if self.z:
             o = o.replace(' -On', '') + ' -Oz'
         ga = ' -GA' if self.ga else ''
-        return ('-ef "T:%sBIN%sc23.err" -il "%s" -A lfd -Bm 2048 %s -G2%s -NT "%s" -W 1 '
-                % (b, b, IL_PREFIX, o, ga, self.nt))
+        return ('-ef "T:%sBIN%sc23.err" -il "%s" -A lfd -Bm 2048 %s%s -G2%s -NT "%s" -W 1 '
+                % (b, b, IL_PREFIX, o, ' -Zi' if self.zi else '', ga, self.nt))
 
     def c3(self, stem='input', obj='OUTPUT.OBJ'):
         b = chr(92)
         ga = ' -GA' if self.ga else ''
-        return ('-T 0 -ef "T:%sBIN%sc23.err" -il "%s" -lib "OLDNAMES.LIB" -A lfd -Ot%s -NM "%s" -NT "%s" -W 1 '
-                '-dos -FPi -c "%s" -CC 2LO -v "7.00" ' % (b, b, IL_PREFIX, ga, stem.lower(), self.nt, obj))
+        return ('-T 0 -ef "T:%sBIN%sc23.err" -il "%s" -lib "OLDNAMES.LIB" -A lfd -Ot%s%s -NM "%s" -NT "%s" -W 1 '
+                '-dos -FPi -c "%s" -CC 2LO -v "7.00" ' % (b, b, IL_PREFIX, ' -Zi' if self.zi else '', ga, stem.lower(), self.nt, obj))
 
 
 BASE_ENV = (('NO87', ''), ('PATH', 'T:' + chr(92) + 'BIN;C:' + chr(92) + 'WINDOWS'))

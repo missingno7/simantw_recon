@@ -666,6 +666,16 @@ def promote_resources(verify_only=False):
                                      debt_total=rebuilt['debt_total']))
 
 
+def link_record(proof, proof_path):
+    return {
+        'id': proof['id'],
+        'promotion_evidence': relative(proof_path),
+        'proof_identity': identity(proof_path),
+        'source_identity': proof['sources'],
+        'toolchain_identity': proof['toolchain'],
+    }
+
+
 def promote_link(verify_only=False):
     """Freshly run pinned LINK 5.30 and admit only the five complete regions."""
     from image import build as build_image
@@ -695,13 +705,7 @@ def promote_link(verify_only=False):
             write_json(proof_path, proof)
 
         staged = dict(current)
-        staged['link'] = {
-            'id': proof['id'],
-            'promotion_evidence': relative(proof_path),
-            'proof_identity': identity(proof_path),
-            'source_identity': proof['sources'],
-            'toolchain_identity': proof['toolchain'],
-        }
+        staged['link'] = link_record(proof, proof_path)
         whole = build_image(write=False, recovery=staged)
         region_bytes = sum(row['oracle_range']['size'] for row in proof['regions'])
         if whole['status'] != 'HYBRID_EXACT':

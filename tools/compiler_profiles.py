@@ -37,14 +37,15 @@ def profile_flags(name, segment, cat=None):
         level = profile['inline_level']
         if type(level) is not int or level not in (1, 2):
             raise FormatError('invalid inline level for ' + name)
-        if name == 'unit':
+        if name in ('unit', 'unit-zi'):
             # The measured full_ga command puts /Ob2 before /GA and /NT.
-            if flags != ['/AL', '/G2', '/Gs', '/Oegilwz', '/GA', '/NT' + segment] or level != 2:
+            debug = ['/Zi'] if name == 'unit-zi' else []
+            if flags != ['/AL', '/G2', '/Gs', '/Oegilwz', '/GA'] + debug + ['/NT' + segment] or level != 2:
                 raise FormatError('unit must reproduce the explicit i-flags full_ga command')
-            flags.insert(-2, '/Ob2')
+            flags.insert(4, '/Ob2')
         else:
             flags.append('/Ob%d' % level)
-    elif name == 'unit':
+    elif name in ('unit', 'unit-zi'):
         raise FormatError('unit requires inline level 2')
     return flags
 
@@ -86,7 +87,7 @@ def component_of(symbol):
     return components().get(symbol)
 
 
-def resolve(symbol, cat=None):
+def resolve(symbol, cat=None, *, historical=False):
     cat = cat or catalog()
     comp = component_of(symbol)
     context_ids = set()
@@ -98,6 +99,12 @@ def resolve(symbol, cat=None):
                       if symbol in r['symbols'] or any(s in cat['contexts'].get(cid, {}).get('publics', []) for cid in context_ids for s in r['symbols'])})
     if len({a['profile'] for a in matches}) > 1:
         raise FormatError('ambiguous compiler profile assignments for ' + symbol)
+    if not historical and symbol in cat.get('active_zi', {}):
+        path=cat['active_zi'][symbol]
+        if 'unit-zi' in refuted:
+            raise FormatError('refuted active /Zi profile '+symbol)
+        return dict(name='unit-zi',basis='ASSIGNED',assignment=path,evidence=[path],
+                    component=comp['id'] if comp else None,context=None,refuted_profiles=refuted)
     if matches:
         a = matches[0]
         if a['profile'] in refuted:
@@ -134,7 +141,7 @@ def unit_context(first, through=None):
     return dict(id=cid, components=selected, segment=segment, publics=publics)
 
 
-def refuted_unit_control(result, segment, publics):
+def refuted_unit_control(result, segment, publics, *, replay_code=False):
     """Prove a negative even when all public anchors agree.
 
     NO_COMPLETE_MATCH alone is inconclusive. Require an authenticated object
@@ -156,6 +163,10 @@ def refuted_unit_control(result, segment, publics):
     module = omf.parse(obj)
     code = [s for s in module['segments'] if s['class'] == 'CODE' and s['length']]
     exports = sorted((p for p in module['publics'] if not p.get('local')), key=lambda p: p['offset'])
+    if replay_code and len(code) == 1:
+        # The strict comparator checks all data publics and contributions.
+        # The ordered component itself comprises only the code exports.
+        exports = [p for p in exports if p['segment'] == code[0]['index']]
     if (len(code) != 1 or code[0]['name'] != segment
             or [p['name'] for p in exports] != list(publics)
             or any(p['segment'] != code[0]['index'] for p in exports)
@@ -174,6 +185,35 @@ def refuted_unit_control(result, segment, publics):
     (_, base), = bases
     raw = fixture('SIMANTW.EXE')
     original = ne.parse(raw)['segments'][group['number'] - 1]
+    if replay_code:
+        import library_match as lm
+        image = ne.parse(raw)
+        imports = lm.import_symbols(ROOT / 'toolchain/sdk300/WLIB/LIBW.LIB')
+        cmp = lm.compare_member(module, raw, image, symbols, imports)
+        section, = code
+        if (not cmp or cmp['result'] != 'NO_COMPLETE_MATCH'
+                or cmp['issues'] != [segment+' literal bytes differ']
+                or cmp['fixups_equal'] != cmp['fixups_total']
+                or cmp.get('scaffold_segments') or cmp.get('helper_stand_in_calls')
+                or section['initialized_ranges'] != [[0, section['length']]]
+                or base < 0 or base+section['length'] > original['logical_size']
+                or original['kind'] != 'CODE'):
+            return False
+        parts = [c for c in cmp['contributions'] if c['segment_index'] == section['index']]
+        if len(parts) != 1 or (parts[0]['original_segment'], parts[0]['original_offset']) != (group['number'],base):
+            return False
+        # Independently confirm an interior literal outside every possible
+        # relocation, LINK call translation and NE loader site.
+        data = bytes.fromhex(section['data_hex'])
+        for p in parts[0]['divergences']:
+            if any(f['segment']==section['index'] and f['offset']-1 <= p < f['offset']+f['width']
+                   for f in module['fixups']):
+                continue
+            if any(q <= base+p < q+r['width'] for r in original['relocations'] for q in r['sites']):
+                continue
+            if 0 <= p < len(data) and data[p] != raw[original['file_offset']+base+p]:
+                return True
+        return False
     first, end = code[0]['initialized_ranges'][0]
     # Restrict the witness to the four entry bytes, with no possible opcode
     # rewrite from a following far call/jump or any intersecting relocation.
@@ -186,25 +226,52 @@ def refuted_unit_control(result, segment, publics):
 
 
 
+# Reviewed /PACKCODE exceptions. A physical topology component, one
+# logical /NT name and its complete OMF identity must all agree.
+PACKED_ZI = {
+    '782b39a38e3f4b49d0c2928f4ce237b3e8332094dcb0f82c96a9b1a9d9675b24':
+        ('antedit:A4BC', 3, 'ANTEDIT_MODULE', 'FILES'),
+}
+
+
+def check_logical_group(digest, context, physical, logical):
+    match = PACKED_ZI.get(digest)
+    if not match or (match[0], match[2], match[3]) != (context, physical, logical):
+        raise FormatError('unreviewed packed unit or logical group')
+
+
 def _check_unit_trial(cat, assignment, context, record):
     """A global profile may tie an older command, but never hide a failed check."""
+    winner = assignment.get('profile', 'unit')
     previous = assignment['previous_profiles']
+    segment = context['segment']
+    if 'logical_group' in assignment:
+        if winner != 'unit-zi':
+            raise FormatError('packed group requires unit-zi')
+        segment = assignment['logical_group']
+        check_logical_group(record['settings'][winner]['dosbox_sha256'], assignment['context'],
+                            context['segment'], segment)
     parts = context['components']
     scope = unit_context(parts[0], parts[-1])
     if (scope['id'] != assignment['context'] or record['component'] != scope['id']
             or parts != scope['components'] or set(previous) != set(parts)
             or context['segment'] != scope['segment'] or context['publics'] != scope['publics']
-            or record['previous_profiles'] != previous or 'unit' in previous.values()
-            or set(record['settings']) != {'unit', *previous.values()}):
+            or record['previous_profiles'] != previous or winner in previous.values()
+            or set(record['settings']) != {winner, *previous.values(), *(['unit'] if winner == 'unit-zi' else [])}):
         raise FormatError('whole-unit trial scope or previous profiles disagree')
     for name, result in record['settings'].items():
+        if name == 'unit-zi':
+            cv = result.get('codeview', {})
+            if ({s['name'] for s in cv.get('sections', [])} != {'$$SYMBOLS', '$$TYPES'}
+                    or not cv.get('lines') or not cv.get('fixups')):
+                raise FormatError('missing CodeView record evidence')
         good = result['result'] in GOOD
-        outcome = 'winner' if name == 'unit' else ('neutral' if good else 'rejected')
-        if (result['flags'] != profile_flags(name, context['segment'], cat)
+        outcome = 'winner' if name == winner else ('neutral' if good else 'rejected')
+        if (result['flags'] != profile_flags(name, segment, cat)
                 or not re.fullmatch('[a-f0-9]{64}', result['dosbox_sha256'])
                 or result['dosbox_sha256'] != result['c2_emu_sha256'] or result['outcome'] != outcome
-                or (not good and (name == 'unit' or not refuted_unit_control(
-                    result, scope['segment'], scope['publics'])))
+                or (not good and (name == winner or not refuted_unit_control(
+                    result, scope['segment'], scope['publics'], replay_code=winner=='unit-zi')))
                 or (good and result['issues'])
                 or any(f['settings'][name]['exact'] is not good for f in record['functions'])):
             raise FormatError('invalid whole-unit result for ' + name)
@@ -220,7 +287,7 @@ def _check_inline_trial(cat, assignment):
     trial, = [ROOT / p for p in assignment['evidence'] if p.endswith('.json')]
     source, = [ROOT / p for p in assignment['evidence'] if p.endswith('.c')]
     record = read_json(trial)
-    if profile == 'unit':
+    if profile in ('unit', 'unit-zi'):
         if (record['source_sha256'] != sha256(source.read_bytes())
                 or [f['symbol'] for f in record['functions']] != context['publics']):
             raise FormatError('whole-unit source or public order differs')
@@ -260,6 +327,9 @@ def validate(cat=None):
             continue
         if found != declared:
             problems.append('%s: recipe flags are profile %s but the recipe declares %s' % (symbol, found, declared))
+    if cat.get('active_zi') or any(t.get('zi_trial') for t in recipes.values()):
+        from zi_batch import validate_assignments
+        validate_assignments(cat,recipes)
     ids = [a['id'] for a in cat['assignments']]
     if len(ids) != len(set(ids)):
         problems.append('duplicate assignment ids')
@@ -306,7 +376,9 @@ def validate(cat=None):
                 names = set()
                 for public in comp['publics']:
                     try:
-                        names.add(resolve(public, cat)['name'])
+                        # A fragment receipt covers its admitted object, never
+                        # its unclaimed neighbours. Check original contexts here.
+                        names.add(resolve(public, cat, historical=True)['name'])
                     except FormatError:
                         pass
                 if len(names) > 1:
