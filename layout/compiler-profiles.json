@@ -2360,6 +2360,22 @@
         "simtwo:ADCE",
         "simtwo:ADE0"
       ]
+    },
+    "gr:59E4-5F0E": {
+      "publics": [
+        "_MakeBalloon",
+        "_ConvertMonoMaskToTandy",
+        "_ConvertMonoMaskToColor"
+      ],
+      "segment": "GR_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T16:42:56.743575+00:00",
+      "components": [
+        "gr:59E4",
+        "gr:5E30",
+        "gr:5F0E"
+      ]
     }
   },
   "assignments": [
@@ -2444,18 +2460,6 @@
       ],
       "reason": "Bounded preserved-candidate probe shows /Oi is discriminating for target REPNE SCASB and improves opcode matches from 65/84 to 83/87; gr:1792 is the single-public object context containing only _GPutStr.",
       "reviewed": "2026-09-23T01:31:01.586856+00:00"
-    },
-    {
-      "id": "asg-gr-5e30-og",
-      "context": "gr:5E30",
-      "profile": "og",
-      "symbols": [],
-      "strength": "STRICT",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/ConvertMonoMaskToTandy-4e3e71229c.json"
-      ],
-      "reason": "The recorded profile probe for the only public in component gr:5E30 is STRONGLY_SUPPORTED_MEMBER under /Og and NO_COMPLETE_MATCH under baseline and GA; /Og is minimal because og-ga and ogi add no parent improvement. Scope this assignment to the singleton topology component.",
-      "reviewed": "2026-09-24T02:24:54.551656+00:00"
     },
     {
       "id": "asg-text-8252-og",
@@ -2612,30 +2616,6 @@
       ],
       "reason": "Natural _fmemcpy for each packed row improves from 93/173 to 99/173 aligned opcodes under /Oegilw, where the candidate emits the target REP MOVSW/ADC/REP MOVSB copy sequence. The singleton component has no admitted members or contradictory refutation.",
       "reviewed": "2026-09-26T15:25:29.908852+00:00"
-    },
-    {
-      "id": "asg-gr-59e4-ogi",
-      "context": "gr:59E4",
-      "profile": "ogi",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/MakeBalloon.json"
-      ],
-      "reason": "A bounded natural strlen plus _fmemcpy copy improves from 68/438 under /Og to 79/438 under /Oegilw, matching the target repne scasb and REP copy fingerprints. The component is the singleton _MakeBalloon with no admitted members or contradictory refutation.",
-      "reviewed": "2026-09-26T15:35:48.145047+00:00"
-    },
-    {
-      "id": "asg-gr-5f0e-ogi",
-      "context": "gr:5F0E",
-      "profile": "ogi",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/ConvertMonoMaskToColor.json"
-      ],
-      "reason": "Five natural _fmemcpy row calls improve from 89/166 under /Og to 114/166 under /Oegilw and reproduce the five target REP copy sequences. The singleton component has no admitted members or contradictory refutation.",
-      "reviewed": "2026-09-26T15:36:35.760653+00:00"
     },
     {
       "id": "asg-antedit-8e56-ogi",
@@ -3677,6 +3657,30 @@
         "asg-simtwo-ade0-ogi",
         "asg-simtwo-ac4a-og",
         "asg-simtwo-aa4c-og"
+      ]
+    },
+    {
+      "id": "asg-gr-59e4-5f0e-unit",
+      "context": "gr:59E4-5F0E",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/gr_59E4-5F0E/RESULTS.json",
+        "evidence/experiments/units/gr_59E4-5F0E/REPORT.md",
+        "evidence/experiments/units/gr_59E4-5F0E/source.c"
+      ],
+      "reason": "Reconstruct balloons in original public order as one GR_MODULE unit at 59E4-608A with the global MSC 7 profile.",
+      "previous_profiles": {
+        "gr:59E4": "ogi",
+        "gr:5E30": "og",
+        "gr:5F0E": "ogi"
+      },
+      "reviewed": "2026-12-12T16:42:56.743575+00:00",
+      "supersedes": [
+        "asg-gr-5e30-og",
+        "asg-gr-59e4-ogi",
+        "asg-gr-5f0e-ogi"
       ]
     }
   ],
