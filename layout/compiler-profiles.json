@@ -1754,6 +1754,33 @@
         "simtwo:0000",
         "simtwo:12EC"
       ]
+    },
+    "simant:5530-6954": {
+      "publics": [
+        "_CalcScore",
+        "_DoScenario",
+        "_DoWinHelp",
+        "_win_DrawScoreWindow",
+        "_ScoreDialog",
+        "_DrawCastePopUp",
+        "_SetDefaultWindPrompt",
+        "_PictStrnDialog",
+        "_win_DrawPictureWindow",
+        "_PictureDialog",
+        "_win_DrawEndGameWindow",
+        "_EndGameDialog",
+        "_SpiderDialog",
+        "_CustomerIDDialog"
+      ],
+      "segment": "SIMANT_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T14:23:20.318792+00:00",
+      "components": [
+        "simant:5530",
+        "simant:673A",
+        "simant:6954"
+      ]
     }
   },
   "assignments": [
@@ -2102,18 +2129,6 @@
       ],
       "reason": "Five natural _fmemcpy row calls improve from 89/166 under /Og to 114/166 under /Oegilw and reproduce the five target REP copy sequences. The singleton component has no admitted members or contradictory refutation.",
       "reviewed": "2026-09-26T15:36:35.760653+00:00"
-    },
-    {
-      "id": "asg-simant-5530-ogi",
-      "context": "simant:5530",
-      "profile": "ogi",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/win_DrawScoreWindow.json"
-      ],
-      "reason": "The preserved _win_DrawScoreWindow source with three natural strcat calls improves from 101/193 opcodes and 380 bytes under baseline and /Og to 177/193 and the exact 480-byte target size only under /Oegilw, reproducing the target's repeated REPNE SCASB and REP MOVSW/ADC/REP MOVSB intrinsic sequences. All six admitted component publics remain code/data/CONST/BSS and semantic-fixup identical between baseline and ogi when their preserved full sources are compiled under the catalog flags; copied-source searches under baseline matched their complete target opcodes. No profile refutation applies to simant:5530.",
-      "reviewed": "2026-09-26T16:52:32.947345+00:00"
     },
     {
       "id": "asg-antedit-8e56-ogi",
@@ -2763,6 +2778,26 @@
       },
       "reviewed": "2026-12-12T14:17:36.489204+00:00",
       "supersedes": "asg-simtwo-0000-og"
+    },
+    {
+      "id": "asg-simant-5530-6954-unit",
+      "context": "simant:5530-6954",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/simant_5530-6954/RESULTS.json",
+        "evidence/experiments/units/simant_5530-6954/REPORT.md",
+        "evidence/experiments/units/simant_5530-6954/source.c"
+      ],
+      "reason": "Reconstruct scenario dialogs in original public order as one SIMANT_MODULE unit at 5530-6A37 with the global MSC 7 profile.",
+      "previous_profiles": {
+        "simant:5530": "ogi",
+        "simant:673A": "baseline",
+        "simant:6954": "baseline"
+      },
+      "reviewed": "2026-12-12T14:23:20.318792+00:00",
+      "supersedes": "asg-simant-5530-ogi"
     }
   ],
   "refutations": [
