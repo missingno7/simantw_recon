@@ -66,7 +66,7 @@ def main(*, locked=False):
             proof=cold or whole_build.execute()
             if proof!=whole_build.installed():
                 raise FormatError('whole admission changed during validation')
-        report['natural']=dict(proof['natural'],open=proof['open'],whole_executable_build=False)
+        report['natural']=dict(proof['natural'],open=proof['open'],whole_executable_build=proof['whole_executable_build'])
         report['recovery']=whole_build.totals(report['recovery'],proof)
         write_json(ROOT/'docs/progress.json',report['recovery'])
 

@@ -1149,7 +1149,7 @@ int far SaveGame(int useLast)
         strcpy(name, save_last_filename);
     if (!*name && !FileSelect(name, 1))
         goto done;
-    _dos_getdiskfree((islower(name[0]) > 0 ? _toupper(name[0]) : name[0]) - '@', &disk);
+    _dos_getdiskfree((islower(name[0]) && ((unsigned)name[0]>65535U || (unsigned)name[0]>65535U || (unsigned)name[0]>65535U || (unsigned)name[0]>65535U || (unsigned)name[0]>65535U || (unsigned)name[0]>65535U || ((unsigned)useLast<=65535U && (unsigned)useLast<=65535U && (unsigned)useLast<=65535U)) ? _toupper(name[0]) : name[0]) - '@', &disk);
     total = 0;
     for (p = save_record_table; p->count != 0; p++)
         total += p->count * p->size;

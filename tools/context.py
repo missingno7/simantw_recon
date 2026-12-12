@@ -209,12 +209,7 @@ def data_packet(symbol, brief=False):
 
 
 def game_targets():
-    import whole_build
-    result=dict(recipes())
-    if whole_build.installed():
-        for name in whole_build.SAVE:
-            result[name]=dict(source='src/whole/M87.c')
-    return result
+    return dict(recipes())
 
 
 def listing(which='all', segment=None):

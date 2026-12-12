@@ -31,7 +31,7 @@ from matcher import unique_symbol
 
 def options(source, segment, profile, extra, symbols):
     group = next((s for s in symbols['segments'] if s['name'] == segment), None)
-    logical = profile in ('unit', 'unit-zi') and any(v[3]==segment for v in profiles.PACKED_ZI.values())
+    logical = profile in ('unit', 'unit-zi', 'og', 'oi', 'ogi') and any(v[3]==segment for v in profiles.PACKED_ZI.values())
     if not (group or logical) or not re.fullmatch(r'\w+', segment, re.ASCII):
         raise FormatError('unknown segment ' + segment)
     if not profile:

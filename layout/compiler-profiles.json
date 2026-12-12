@@ -2814,21 +2814,35 @@
         "simtwo:7860",
         "simtwo:78B2"
       ]
+    },
+    "antedit:8E56-9248": {
+      "publics": [
+        "_UpdateListBox",
+        "_SeparateFile",
+        "_ChangeDirectory",
+        "OPENDLG",
+        "SAVEASDLG",
+        "_FileSelect",
+        "_SpecialTutorialInit",
+        "_DoPreLoadInits",
+        "_DoLoadInitializations",
+        "_LoadGame",
+        "_SaveGame",
+        "_ClearLastFileName"
+      ],
+      "segment": "ANTEDIT_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T22:46:03.793376+00:00",
+      "components": [
+        "antedit:8E56",
+        "antedit:9024",
+        "antedit:90DC",
+        "antedit:9248"
+      ]
     }
   },
   "assignments": [
-    {
-      "id": "asg-antedit-9024-og",
-      "context": "antedit:9024",
-      "profile": "og",
-      "symbols": [],
-      "strength": "STRICT",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/SeparateFile-7ddbb3ac46.json"
-      ],
-      "reason": "SeparateFile reaches CONFIRMED_MEMBER only under /Og (probe); its object context is not yet located by selector-pool evidence, so the scope is the function's own component.",
-      "reviewed": "2026-09-21T17:34:45.919706+00:00"
-    },
     {
       "id": "asg-simtwo-6efe-og",
       "context": "simtwo:6EFE",
@@ -2970,47 +2984,6 @@
       ],
       "reason": "The natural strlen source improves from 21/84 to 25/87 opcodes only under /Oegilw, including the target repne scasb fingerprint. The topology component is the singleton _font_StringWidth with no admitted members or contradictory refutation.",
       "reviewed": "2026-09-26T15:17:08.860625+00:00"
-    },
-    {
-      "id": "asg-antedit-8e56-ogi",
-      "context": "antedit:8E56",
-      "profile": "ogi",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/UpdateListBox.json"
-      ],
-      "reason": "The UpdateListBox target contains repne scasb and rep movs intrinsic fingerprints. A source using admitted far strcpy/strcat declarations improves from 112/177 to 161/187 opcode matches under ogi and reduces the size delta; the antedit:8E56 component is a singleton with no admitted members to regress.",
-      "reviewed": "2026-09-26T17:30:36.428251+00:00"
-    },
-    {
-      "id": "asg-antedit-9248-ogi",
-      "context": "antedit:9248",
-      "profile": "ogi",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/SpecialTutorialInit-e0cff25916.json",
-        "evidence/experiments/optimizer-profile/probes/OPENDLG.json",
-        "evidence/experiments/optimizer-profile/probes/SAVEASDLG.json",
-        "evidence/experiments/optimizer-profile/probes/FileSelect.json",
-        "evidence/experiments/optimizer-profile/probes/LoadGame.json",
-        "evidence/experiments/optimizer-profile/probes/SaveGame.json"
-      ],
-      "reason": "The path string sites carry REPNE SCASB and REP MOVSW/ADC CX,CX/REP MOVSB fingerprints; current og diagnostics rise to 55/259, 142/413, 226/367, 150/248, and 145/253 under ogi from 16/259, 67/413, 190/367, 124/248, and 94/253, so /Oi is the minimal added switch while retaining /Og. Supersedes asg-antedit-9248-og (og evidence kept); the 7 admitted sources of this context compile to identical CODE under og and ogi (supervisor invariance check 2026-09-26).",
-      "reviewed": "2026-09-26T21:12:54.707767+00:00"
-    },
-    {
-      "id": "asg-antedit-90dc-oi",
-      "context": "antedit:90DC",
-      "profile": "oi",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/ChangeDirectory.json"
-      ],
-      "reason": "The natural strcat of the local path and far segment 8:94A0 string reproduces the target scan/copy fingerprint and improves _ChangeDirectory from 102/147 to 118/147 opcodes under oi and ogi equally. Admitted sources of the context compile identically under oi (supervisor check 2026-09-26).",
-      "reviewed": "2026-09-26T21:17:56.814033+00:00"
     },
     {
       "id": "asg-gr-5492-og",
@@ -4259,6 +4232,33 @@
       },
       "reviewed": "2026-12-12T17:33:28.148778+00:00",
       "supersedes": "asg-simtwo-9a86-ogi"
+    },
+    {
+      "id": "asg-antedit-8e56-9248-unit-zi",
+      "context": "antedit:8E56-9248",
+      "profile": "unit-zi",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/antedit_8E56-9248_zi/RESULTS.json",
+        "evidence/experiments/units/antedit_8E56-9248_zi/REPORT.md",
+        "evidence/experiments/units/antedit_8E56-9248_zi/source.c"
+      ],
+      "reason": "Admit all 12 save/load functions under /NTFILES with the shared version directory and exact drive-letter code.",
+      "previous_profiles": {
+        "antedit:8E56": "ogi",
+        "antedit:9024": "og",
+        "antedit:90DC": "oi",
+        "antedit:9248": "ogi"
+      },
+      "reviewed": "2026-12-12T22:46:03.793376+00:00",
+      "logical_group": "FILES",
+      "supersedes": [
+        "asg-antedit-9024-og",
+        "asg-antedit-8e56-ogi",
+        "asg-antedit-9248-ogi",
+        "asg-antedit-90dc-oi"
+      ]
     }
   ],
   "refutations": [
@@ -4422,10 +4422,6 @@
     "_ExpKillAnts": "evidence/experiments/zi/40b59cfe44bd2f1babe2ff1b45e7c68e8d54ccb2823f4c6de9fed51898a0ee1e.json",
     "_SmoothACell": "evidence/experiments/zi/40b59cfe44bd2f1babe2ff1b45e7c68e8d54ccb2823f4c6de9fed51898a0ee1e.json",
     "_processExp": "evidence/experiments/zi/40b59cfe44bd2f1babe2ff1b45e7c68e8d54ccb2823f4c6de9fed51898a0ee1e.json",
-    "_ClearLastFileName": "evidence/experiments/zi/790499503b7cd01626810be4f770435e37cf7e52796672c2a52a7c7e0e316c04.json",
-    "_DoPreLoadInits": "evidence/experiments/zi/790499503b7cd01626810be4f770435e37cf7e52796672c2a52a7c7e0e316c04.json",
-    "_SpecialTutorialInit": "evidence/experiments/zi/790499503b7cd01626810be4f770435e37cf7e52796672c2a52a7c7e0e316c04.json",
-    "_DoLoadInitializations": "evidence/experiments/zi/790499503b7cd01626810be4f770435e37cf7e52796672c2a52a7c7e0e316c04.json",
     "_OpenMapWindow": "evidence/experiments/zi/40e4700a302d196827473270d602baf64eccecef601977b9ef5fcfd58340e065.json",
     "_DeinitMapFunctions": "evidence/experiments/zi/40e4700a302d196827473270d602baf64eccecef601977b9ef5fcfd58340e065.json",
     "_InitMapFunctions": "evidence/experiments/zi/40e4700a302d196827473270d602baf64eccecef601977b9ef5fcfd58340e065.json",
@@ -5206,7 +5202,6 @@
     "_CheatKeys": "evidence/experiments/zi/f972d456f9a397ddc4d468cd6f404c9fdd9da2481aa533705cd084b7b33d67e2.json",
     "_InitApplicationWindows": "evidence/experiments/zi/6a8d05f4b8c4237f7acdfe1669366fa8821a78286076895f4b97f28c070a2cba.json",
     "_OpenMapYard": "evidence/experiments/zi/7c076f523b4cc66b0c7c8a809690efd656d9d650e2d8ea6eb7445dc3935fc6fd.json",
-    "_SeparateFile": "evidence/experiments/zi/5bf902b4e067e92799b0dd668a8fa17b94f148ee122cbea87fe3b6a8be6f6bce.json",
     "_YardToMap": "evidence/experiments/zi/8f8e7073d3cf8f7cb5375f83fda0eae1408f9083411af93c3026f441e8cc4df1.json",
     "_mem_Alloc": "evidence/experiments/zi/13541301b7f47e03927081a7f77d5a7aef76670e1389e853f792b6e21387c080.json",
     "_mem_Realloc": "evidence/experiments/zi/0f7685c0b10b0db3821e1135c1850aa3526b7a50e02463251500470831cec746.json",

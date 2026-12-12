@@ -547,25 +547,19 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
         proof=whole_build.installed()
         if proof:
             # Preserve the independent member projection above. The second
-            # reconstruction takes every byte from the authentic bound file
-            # except the declared ordinary bytes in the open function.
+            # reconstruction uses the unmodified output from LINK + RC.
             candidate=(whole_build.OUT/'SIMANTW.EXE').read_bytes()
             natural=proof['natural']
             actual=dict(whole_build.link.compare(raw,candidate),
                         **whole_build.link.residuals(raw,candidate))
-            whole_build.exact_except_save(actual)
+            whole_build.require_exact(candidate,actual)
             if actual!=natural:
                 raise FormatError('whole file differs from admission')
-            residual={r['file_offset'] for r in actual['residuals']}
             linked={kind:add_owner(kind,'whole LINK + RC') for kind in ('LINK','RESOURCES','WHOLE')}
             hybrid=bytearray(candidate)
             for i,idx in enumerate(owner):
                 info=owners[idx]
-                if i in residual:
-                    if (info['kind'],info['lane'],info['label'])!=('RAW','GAME_CODE','_SaveGame'):
-                        raise FormatError('whole difference overlaps an earlier claim')
-                    hybrid[i]=raw[i]
-                elif info['kind'] in ('NE_CHAIN','RAW'):
+                if info['kind'] in ('NE_CHAIN','RAW'):
                     owner[i]=linked.get(info['lane'],linked['WHOLE'])
             if hybrid!=raw:
                 raise FormatError('whole hybrid rebuild failed')
@@ -600,8 +594,8 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
     if natural:
         report['owned']['WHOLE']=totals['WHOLE']
         report['debt_total']-=totals['WHOLE']
-        report['natural']=dict(natural,whole_executable_build=False,open=['_SaveGame'])
-        if report['debt']!={'GAME_CODE':12} or report['debt_total']!=12:
+        report['natural']=dict(natural,whole_executable_build=True,open=[])
+        if report['debt'] or report['debt_total']:
             raise FormatError('unexpected whole debt')
     if write:
         write_json(out / 'ledger.json', dict(report, lanes=LANES, intervals=intervals, merge=merge, all_problems=problems))

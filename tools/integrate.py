@@ -74,6 +74,8 @@ def snapshot(dest, full):
     if full:
         # library_match reads the admitted x8fout placement during validation.
         paths.add('build/recovery/verified-objects.json')
+        if (ROOT / 'evidence/recovery/whole/build.json').is_file():
+            paths.add('toolchain/sdk310/RESTOOLS/RC.EXE')
     for row in read_json(dest / MANIFEST)['game_objects']:
         receipt = row['receipt']
         paths.update(receipt[k] for k in ('object', 'source_snapshot', 'configuration') if k in receipt)
@@ -175,10 +177,10 @@ def record_trial(folder, comp, parent, extra, previous=None, profile='unit'):
     return trials[winner]
 
 
-def previous_profiles(cat, comp, profile='unit'):
+def previous_profiles(cat, comp, profile='unit', *, historical=False):
     previous = {}
     for symbol in comp['publics']:
-        resolved = profiles.resolve(symbol, cat)
+        resolved = profiles.resolve(symbol, cat, historical=historical)
         key, name = resolved['component'], resolved['name']
         require(key in comp['components'] and previous.setdefault(key, name) == name,
                 'component or profile ambiguity for ' + symbol)
@@ -433,7 +435,9 @@ def prepare(args):
         name = args.profile
         if getattr(args, 'nt', None):
             comp['logical_group'] = args.nt
-        previous = previous_profiles(cat, comp, name)
+        # A joined replacement re-tests the pre-batch assignments. Its
+        # exact fragment receipts remain in superseded_recipes.
+        previous = previous_profiles(cat, comp, name, historical=getattr(args, 'finish_save', False))
         winner = record_trial(folder, comp, None, None, previous, name)
         assign_unit(cat, comp, previous, evidence, args.reason, name)
         write_json(profiles.CATALOG, cat)
@@ -480,6 +484,9 @@ def prepare(args):
 
 
 def validate_stage(result):
+    if result.get('finish_save'):
+        import save_completion
+        save_completion.complete(result)
     validation = subprocess.run([sys.executable, '-B', 'tools/validate.py'], cwd=ROOT)
     if validation.returncode:
         log = ROOT / 'build/validation/tests.log'
@@ -627,10 +634,10 @@ def delivery(args):
     require(cid in tu_assembly.topology_units() and re.fullmatch(r'[A-Za-z0-9_]+:[0-9A-Fa-f]{4}', cid),
             'unknown or unsafe component ' + cid)
     require(not args.through or args.profile in ('unit','unit-zi'), '--through requires --profile unit')
-    if getattr(args, 'nt', None):
-        require(args.profile == 'unit-zi' and any((v[0], v[3]) == (cid, args.nt)
-                for v in profiles.PACKED_ZI.values()), 'unreviewed /NT group')
     scope = profiles.unit_context(cid, args.through) if args.profile else dict(id=cid, components=[cid])
+    if getattr(args, 'nt', None):
+        require(args.profile == 'unit-zi' and any((v[0], v[3]) == (scope['id'], args.nt)
+                for v in profiles.PACKED_ZI.values()), 'unreviewed /NT group')
     require(args.reason.strip() and (args.steered is None or args.steered.strip()), 'empty reason or steering text')
     source = (ROOT / args.source).resolve(strict=True)
     report = ((ROOT / args.evidence_from if args.evidence_from else source.parent) / 'REPORT.md').resolve(strict=True)
@@ -640,11 +647,15 @@ def delivery(args):
     if args.profile == 'unit-zi':
         folder += '_zi'
         if any(recipes().get(n, {}).get('unit') for n in scope['publics']):
-            require(getattr(args, 'migrate', False), 'use --migrate to replace a landed unit')
+            require(getattr(args, 'migrate', False) or getattr(args, 'finish_save', False), 'use --migrate to replace a landed unit')
     return scope, source, report, folder
 
 
 def integrate(args):
+    finish = getattr(args, 'finish_save', False)
+    if finish:
+        import save_completion
+        predecessor = save_completion.check_request(args)
     if getattr(args, 'migrate', False):
         require(args.profile == 'unit-zi' and not args.also and not args.with_data and args.supersede is None,
                 '--migrate requires one unit-zi source without other replacements')
@@ -655,7 +666,7 @@ def integrate(args):
         require(not args.also and data.is_relative_to(ROOT) and data.suffix.lower() == '.c',
                 '--with-data requires one unit and one repository C file')
     if args.with_data or args.also or args.supersede is not None:
-        require(args.profile == 'unit', 'group and ownership options require --profile unit')
+        require(args.profile == 'unit' or finish, 'group and ownership options require --profile unit')
     for item in args.also:
         cid, sep, path = item.partition('=')
         require(sep and path, 'expected --also COMPONENT=SOURCE')
@@ -694,6 +705,9 @@ def integrate(args):
                            env=env, cwd=dest, stdout=sys.stderr, check=True)
             result = read_json(dest / 'build/result.json')
             require(original == baseline(), 'canonical inputs changed during integration, retry from a fresh snapshot')
+            if finish:
+                require(result.get('finish_save') and predecessor == save_completion.inputs(),
+                        'whole inputs changed during integration')
             members = result.get('deliveries', [result])
             require(len(members) == len(inputs), 'transaction size changed')
             new = []
@@ -724,6 +738,8 @@ def integrate(args):
                     require(companion['receipt_object'] == paths[2], 'non-durable data receipt')
                     new.extend(paths)
             if args.publish:
+                if finish:
+                    new.extend(save_completion.FILES)
                 require(len(set(new)) == len(new), 'transaction path collision')
                 with unit_owner._lock():
                     for component in components:
@@ -748,6 +764,8 @@ def main():
     parser.add_argument('--migrate', action='store_true', help='replace one complete admitted unit and reprove all ownership transfers')
     parser.add_argument('--nt', help='reviewed logical /NT group for a pinned packed unit')
     parser.add_argument('--reason', required=True)
+    parser.add_argument('--finish-save', action='store_true',
+                        help='replace the reviewed M87 fragments, use the tracked disclosure and reprove LINK + RC')
     parser.add_argument('--steered')
     parser.add_argument('--evidence-from', help='directory containing REPORT.md (defaults to source directory)')
     parser.add_argument('--also', action='append', default=[], metavar='COMPONENT=SOURCE',

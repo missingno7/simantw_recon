@@ -211,6 +211,8 @@ def review(requests, prepared):
     if data_proof:
         result['companion'] = dict(id=data_proof['id'], publics=data_proof['publics'],
                                    object_sha256=data_proof['receipt']['object_identity']['sha256'])
+    if getattr(args, 'finish_save', False):
+        result['finish_save'] = True
     if args.publish:
         finish(requests, prepared, updated, manifest, result, data_proof)
     else:

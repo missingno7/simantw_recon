@@ -229,6 +229,8 @@ def refuted_unit_control(result, segment, publics, *, replay_code=False):
 # Reviewed /PACKCODE exceptions. A physical topology component, one
 # logical /NT name and its complete OMF identity must all agree.
 PACKED_ZI = {
+    '8efaaffd77a133f89bfa3917615dcd75173b53b0b1c3b7e2a587a1d2fda56c28':
+        ('antedit:8E56-9248', 3, 'ANTEDIT_MODULE', 'FILES'),
     '782b39a38e3f4b49d0c2928f4ce237b3e8332094dcb0f82c96a9b1a9d9675b24':
         ('antedit:A4BC', 3, 'ANTEDIT_MODULE', 'FILES'),
 }

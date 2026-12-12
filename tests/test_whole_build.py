@@ -23,27 +23,60 @@ class FinalBuild(unittest.TestCase):
             with self.assertRaises(FormatError):
                 wb.map_evidence(slot,dict(sha256='0'*64),{})
 
-    def test_pinned_residue(self):
-        good=dict(sha256=wb.NATURAL,same_layout_and_relocations=True,different_bytes=12,
-                  by_kind={'ordinary':12},residuals=[dict(segment=3,offset=o) for o in wb.DIFF])
-        wb.exact_except_save(good)
-        for key,value in [('sha256','0'*64),('same_layout_and_relocations',False),
-                          ('by_kind',{'chain':12}),('different_bytes',11),
-                          ('residuals',good['residuals'][:-1]+[dict(segment=3,offset=0xa23e)])]:
+    def test_every_bound_byte_matters(self):
+        import ne
+        raw=wb.fixture('SIMANTW.EXE')
+        good=dict(wb.link.compare(raw,raw),**wb.link.residuals(raw,raw))
+        wb.require_exact(raw,good)
+        first=ne.parse(raw)['segments'][2]['file_offset']+0xa2b7
+        for offset in (0,first,first+4,len(raw)-1):
+            changed=bytearray(raw)
+            changed[offset]^=1
             with self.assertRaises(FormatError):
-                wb.exact_except_save(dict(good,**{key:value}))
+                wb.require_exact(bytes(changed),good)
+        for changed in (raw[:-1],raw+b'x'):
+            with self.assertRaises(FormatError):
+                wb.require_exact(changed,good)
 
-    def test_no_save_credit_or_fixup_exception(self):
-        code=dict(segment='FILES',original_segment=3,original_offset=0x8e56,length=5734,
-                  initialized_ranges=[[0,5734]],divergences=[i-0x8e56 for i in wb.DIFF])
-        c=dict(contributions=[code],result='NO_COMPLETE_MATCH',issues=['FILES literal bytes differ'],
-               literal_compared=6828,literal_equal=6816,fixups_equal=726,fixups_total=726,
-               publics=list(wb.SAVE)+['_SaveGame'])
-        self.assertEqual(set(wb.check_save(c)),wb.SAVE)
-        for mutation in [dict(fixups_equal=725),dict(publics=['_SaveGame']),
-                         dict(contributions=[dict(code,divergences=[0]*12)])]:
+    def test_reject_stale_difference_receipt(self):
+        raw=wb.fixture('SIMANTW.EXE')
+        good=dict(wb.link.compare(raw,raw),**wb.link.residuals(raw,raw))
+        for key,value in [('sha256','0'*64),('same_layout_and_relocations',False),
+                          ('by_kind',{'ordinary':12}),('different_bytes',12),
+                          ('residuals',[dict(segment=3,offset=0xa2b7)])]:
             with self.assertRaises(FormatError):
-                wb.check_save(dict(c,**mutation))
+                wb.require_exact(raw,dict(good,**{key:value}))
+
+    def test_no_save_member_exception(self):
+        c=dict(scaffold_segments=[],helper_stand_in_calls=[],issues=[],result='STRONGLY_SUPPORTED_MEMBER',
+               literal_compared=6828,literal_equal=6828,fixups_equal=726,fixups_total=726)
+        wb.strict(c,'M87.OBJ')
+        for change in (dict(result='NO_COMPLETE_MATCH'),dict(issues=['FILES literal bytes differ']),
+                       dict(literal_equal=6816),dict(fixups_equal=725),dict(scaffold_segments=['FILES'])):
+            with self.assertRaises(FormatError):
+                wb.strict(dict(c,**change),'M87.OBJ')
+
+    def test_save_steering_and_both_members(self):
+        proof=wb.installed()
+        if proof is None:
+            return
+        from common import recipes
+        bank=recipes()
+        spec=read_json(wb.SPEC)['M87.OBJ']
+        src=wb.ROOT/spec['source']
+        assignment=compiler_profiles.resolve('_SaveGame')
+        self.assertEqual(assignment['name'],'unit-zi')
+        self.assertEqual(assignment['context'],'antedit:8E56-9248')
+        unit=bank['_SaveGame']['unit']
+        names=[name for name,r in bank.items() if r.get('unit')==unit]
+        self.assertEqual(len(names),12)
+        provenance=read_json(wb.ROOT/'evidence/recovery/provenance.json')['entries']
+        self.assertEqual(spec['steering'],proof['compiled']['M87.OBJ']['steering'])
+        for name in names:
+            self.assertEqual(bank[name]['comparison'],'member')
+            self.assertEqual((wb.ROOT/bank[name]['source']).read_bytes(),src.read_bytes())
+            self.assertEqual(provenance[name]['provenance'],'EXACT_STEERED')
+            self.assertEqual([provenance[name]['steering']],spec['steering'])
 
     def test_code_commons_are_scoped(self):
         row=dict(name='_RxTab',count=100,element_size=1,kind=97,local=False)
@@ -83,8 +116,10 @@ class FinalBuild(unittest.TestCase):
                 self.assertEqual((slot,sg,end-off),(key,9,size))
         self.assertEqual(len(proof['layout']['commons']),434)
         self.assertEqual(set(proof['layout']['unattributed_static_bss']),set(wb.BSS))
-        self.assertEqual(proof['compiled']['M87.OBJ']['verification']['result'],'NO_COMPLETE_MATCH')
+        self.assertEqual(proof['compiled']['M87.OBJ']['verification']['result'],'STRONGLY_SUPPORTED_MEMBER')
         self.assertEqual(proof['resources']['table']['size'],722)
-        self.assertFalse(proof['whole_executable_build'])
+        self.assertTrue(proof['whole_executable_build'])
+        self.assertEqual(proof['open'],[])
+        self.assertEqual(proof['natural']['different_bytes'],0)
         for slot,count in [('M61.OBJ',20),('M247.OBJ',3),('M243.OBJ',1)]:
             self.assertEqual(sum(slot in row['to'].values() for row in proof['replaces'].values()),count)

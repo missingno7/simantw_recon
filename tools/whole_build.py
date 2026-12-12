@@ -86,7 +86,7 @@ def build_bound(work,manifest,inputs):
     built=bound.read_bytes()
     original=fixture('SIMANTW.EXE')
     delta=dict(link.compare(original,built),**link.residuals(original,built))
-    write_json(OUT/'residuals.json',dict(delta,whole_executable_build=False,
+    write_json(OUT/'residuals.json',dict(delta,
         inputs={k:v['identity'] for k,v in objects.items()},binding=receipt))
     print('Bound',delta['sha256'],delta['different_bytes'],delta['by_kind'],flush=True)
     return objects,built,delta
@@ -115,19 +115,23 @@ def map_evidence(slot,m,names):
     return {idx:(seg,off)}
 
 
-SAVE={'OPENDLG','_ChangeDirectory','_LoadGame','_UpdateListBox','_FileSelect','SAVEASDLG'}
-NATURAL='0d0f7b7c5c93ec91a7d3ae772ad953a17281d27180b2e6f3ad1be6fb30253b7e'
-DIFF=[0xa2b7,*range(0xa2bb,0xa2c6)]
 BSS={'Mb5.OBJ':(0xcab0,4),'Mb73.OBJ':(0xcabc,14),'Mb74.OBJ':(0xcb66,6),
      'Mb224.OBJ':(0xcbf4,12)}
 RESTARTS={'M227.OBJ':['GetMyDis'],'M39.OBJ':['CopyBitmap2','CopyMonoBitmap']}
 
 
-def exact_except_save(delta):
-    require(delta['same_layout_and_relocations'] and delta['different_bytes']==12
-            and delta['by_kind']=={'ordinary':12}
-            and [(r['segment'],r['offset']) for r in delta['residuals']]==[(3,o) for o in DIFF]
-            and delta['sha256']==NATURAL,'unexpected natural difference, see build/whole/residuals.json')
+def require_exact(built,delta):
+    original=fixture('SIMANTW.EXE')
+    require(built==original and delta==dict(size=len(original),sha256=sha256(original),
+            different_bytes=0,same_layout_and_relocations=True,by_kind={},residuals=[]),
+            'whole-file mismatch, see build/whole/residuals.json')
+
+
+def strict(c,name):
+    require(c and not c['scaffold_segments'] and not c['helper_stand_in_calls'],'partial member '+name)
+    require(c['result'] in ('CONFIRMED_MEMBER','STRONGLY_SUPPORTED_MEMBER') and
+            not c['issues'] and c['literal_equal']==c['literal_compared'] and
+            c['fixups_equal']==c['fixups_total'],'failed strict comparison '+name)
 
 
 def map_check(text,symbols):
@@ -197,32 +201,6 @@ def declarations(modules,found):
     return dict(commons=commons,owned_static_bss=owned,unattributed_static_bss=reservations)
 
 
-def check_save(c):
-    from common import cards
-    sections=[x for x in c['contributions'] if x['segment']=='FILES']
-    require(c['result']=='NO_COMPLETE_MATCH' and c['issues']==['FILES literal bytes differ']
-            and c['fixups_equal']==c['fixups_total']==726
-            and c['literal_equal']==6816 and c['literal_compared']==6828 and len(sections)==1,
-            'unexpected save/load verdict')
-    x=sections[0]
-    require((x['original_segment'],x['original_offset'],x['length'],x['initialized_ranges'])
-            ==(3,0x8e56,5734,[[0,5734]]) and [0x8e56+p for p in x['divergences']]==DIFF,
-            'unexpected save/load scope')
-    exact={}
-    for card in cards():
-        name=card['symbol']
-        if name in SAVE:
-            off=card['offset']
-            size=card['extent']['size']
-            require(card['segment']==3 and size and 0x8e56<=off<off+size<=0xa23e
-                    and name in c['publics'],'save/load target extent changed')
-            exact[name]=size
-    require(exact.keys()==SAVE,'missing save/load publics')
-    return exact
-
-
-# Tentative definitions shared with the corresponding DOS code units.
-# LINK checks allocation in declarations(). Keep the full code proof too.
 CODE_COMMONS={
     'M6.OBJ': {'_MeDis':2},
     'M7.OBJ': {'_H_BHeal':128,'_H_RHeal':128,'_H_PDead':128,'_H_FoodA':128},
@@ -254,15 +232,9 @@ def member_proofs(modules,inputs,env):
                 s['length'] and s['name']!='_BSS' for s in m['segments']),'nonempty reservation')
             proofs[name]=dict(result='MAP_RESERVATION' if name in BSS else 'MAP_COMDEF')
             continue
-        require(c and not c['scaffold_segments'] and not c['helper_stand_in_calls'],'partial member '+name)
-        if name=='M87.OBJ':
-            c['exact_siblings']=check_save(c)
-        else:
-            require(c['result'] in ('CONFIRMED_MEMBER','STRONGLY_SUPPORTED_MEMBER') and
-                    not c['issues'] and c['literal_equal']==c['literal_compared'] and
-                    c['fixups_equal']==c['fixups_total'],'failed strict comparison '+name)
+        strict(c,name)
         proofs[name]={k:c[k] for k in ('result','issues','placements','fixups_equal','fixups_total',
-                                        'literal_equal','literal_compared','exact_siblings') if k in c}
+                                        'literal_equal','literal_compared') if k in c}
         proofs[name]['comparison_sha256']=sha256(json.dumps(c,sort_keys=True).encode())
         if name=='M62.OBJ':
             require(any(x['original_segment']==10 and x['original_offset']==0x1c6e
@@ -303,8 +275,10 @@ def supersede(manifest,objects,modules,private):
     for key,count in [('M61.OBJ',20),('M247.OBJ',3),('M243.OBJ',1)]:
         require(sum(key in row['to'].values() for row in replaced.values())==count,
                 'changed supersession scope '+key)
-    require(not (SAVE|{'_SaveGame'}) & {r['symbol'] for r in manifest['game_objects']},
-            'reassess save/load baseline')
+    from common import cards
+    game={card['symbol'] for card in cards() if card['ownership']=='GAME'}
+    require(len(game)==1137 and game <= {r['symbol'] for r in manifest['game_objects']},
+            'incomplete independent game bank')
     return replaced
 
 
@@ -318,7 +292,7 @@ def dependencies():
 
 def prove(work,compiled,manifest,inputs,objects,built,delta):
     import zi_batch,sdk_runtime
-    exact_except_save(delta)
+    require_exact(built,delta)
     rc=link.rc31.prove(fixture('SIMANTW.EXE'),built,link.rc31.SCRIPT.read_bytes())
     env=zi_batch.environment()
     found,private=map_check((work/'GAME.MAP').read_text('latin1'),env[2])
@@ -344,12 +318,12 @@ def prove(work,compiled,manifest,inputs,objects,built,delta):
                 'unreviewed compiler warning '+key)
         if 'steering' in r:
             rec['steering']=r['steering']
-            rec['provenance']='KNOWN_DIFFERENCE' if key=='M87.OBJ' else 'EXACT_STEERED'
+            rec['provenance']='EXACT_STEERED'
         rec['verification']=verdicts[key]
-    return dict(version=1,dependencies=dependencies(),replaces=replacements,
+    return dict(version=2,dependencies=dependencies(),replaces=replacements,
                 order=list(objects),objects={k:v['identity'] for k,v in objects.items()},
                 compiled=compiled,layout=layout,private_masks=private,resources=rc,
-                natural=delta,open=['_SaveGame'],whole_executable_build=False)
+                natural=delta,open=[],whole_executable_build=True)
 
 
 def installed():
@@ -357,10 +331,15 @@ def installed():
         return None
     proof=read_json(ADMISSION)
     require(proof['dependencies']==dependencies(),'stale whole admission')
-    exact_except_save(proof['natural'])
-    require(proof['open']==['_SaveGame'] and not proof['whole_executable_build'] and
-            set(proof['compiled']['M87.OBJ']['verification']['exact_siblings'])==SAVE,
+    require_exact(fixture('SIMANTW.EXE'),proof['natural'])
+    require(proof['version']==2 and proof['open']==[] and proof['whole_executable_build'] is True,
             'incorrect whole credit')
+    save=proof['compiled']['M87.OBJ']
+    v=save['verification']
+    require(save['provenance']=='EXACT_STEERED' and save['steering']==read_json(SPEC)['M87.OBJ']['steering']
+            and v['result'] in compiler_profiles.GOOD and not v['issues']
+            and v['literal_equal']==v['literal_compared']==6828 and v['fixups_equal']==v['fixups_total']==726,
+            'incorrect save/load admission')
     return proof
 
 
@@ -384,19 +363,16 @@ def execute(*,propose=False):
         proof=prove(work,compiled,manifest,inputs,objects,built,delta)
         proof=json.loads(json.dumps(proof))
         require(proof['dependencies']==start,'whole inputs changed during proof')
-        open_sites={i for r in legacy['intervals'].get('GAME_CODE',[]) if r['label']=='_SaveGame'
-                    for i in range(r['start'],r['end'])}
-        require(all(r['file_offset'] in open_sites for r in delta['residuals']),
-                'whole difference is already owned')
         if previous is not None:
             require(proof==previous,'replay disagrees with whole admission')
         from publication import atomic_bytes,atomic_json
         atomic_bytes(OUT/'SIMANTW.EXE',built)
+        atomic_json(OUT/'residuals.json',dict(read_json(OUT/'residuals.json'),whole_executable_build=True))
         atomic_json(OUT/'admission.json',proof)
         print(json.dumps(dict(inputs=len(objects),superseded=len(proof['replaces']),
             different_bytes=delta['different_bytes'],residuals='build/whole/residuals.json',
-            uncredited_function='_SaveGame',debt=dict(LINK=0,RESOURCES=0,GAME_CODE=12),
-            projection=propose,whole_executable_build=False)))
+            sha256=delta['sha256'],oracle_sha256=sha256(fixture('SIMANTW.EXE')),debt_total=0,
+            projection=propose,whole_executable_build=True)))
         return proof
 
 
@@ -419,9 +395,8 @@ def command(args):
 
 
 def totals(baseline,proof):
-    exact=proof['compiled']['M87.OBJ']['verification']['exact_siblings']
-    require(set(exact)==SAVE and baseline['game_functions']==1130,'different game baseline')
-    return dict(baseline,game_functions=baseline['game_functions']+len(exact),
-                game_code_bytes=baseline['game_code_bytes']+sum(exact.values()),
-                phase='NATURAL_BUILD_WITH_KNOWN_DIFFERENCE',whole_executable_build=False,
-                open=['_SaveGame'],natural_differences=12)
+    require(baseline['game_functions']==1137 and proof['whole_executable_build'] is True and not proof['open'],
+            'incomplete game recovery')
+    require_exact((OUT/'SIMANTW.EXE').read_bytes(),proof['natural'])
+    return dict(baseline,phase='WHOLE_EXECUTABLE_EXACT',whole_executable_build=True,
+                open=[],natural_differences=0)

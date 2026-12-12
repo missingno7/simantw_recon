@@ -81,12 +81,8 @@ def verify(manifest=None,recipes=None,publish=True):
     if publish:
         # The detailed report is derived output; only the compact totals are versioned.
         write_json(ROOT/'build/recovery/verified-objects.json',pack_report(report))
-        import whole_build
+        # A member-only check cannot award a fresh whole-file verdict.
         compact={k:v for k,v in report.items() if k not in ('game','runtime')}
-        proof=whole_build.installed()
-        if proof:
-            compact=whole_build.totals(compact,proof)
-            print('Whole admission has 12 known differences in _SaveGame. No complete member credit.')
         write_json(ROOT/'docs/progress.json',compact)
         print('Verified',report['game_functions'],'recovered game functions,',report['game_data_symbols'],'data symbols and',len(runtime),'complete historical runtime members')
     return report
