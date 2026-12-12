@@ -1315,6 +1315,44 @@
         "simone:9C02",
         "simone:9C26"
       ]
+    },
+    "simtwo:1378-3E6C": {
+      "publics": [
+        "_InitSimYard",
+        "_DoSimYard",
+        "_SendBoyMsg",
+        "_SimRain",
+        "_SimKidOutside",
+        "_GetMowDir",
+        "_NotMowed",
+        "_IsValidYard",
+        "_InitGrassMap",
+        "_SimKidInside",
+        "_SimBird",
+        "_SimCat",
+        "_SimDog",
+        "_FollowBoyDir",
+        "_FollowCatDir",
+        "_MakeBark",
+        "_FootFall",
+        "_MowerFall",
+        "_MaintainSwarm",
+        "_SimColonies",
+        "_GetNearbyPatches",
+        "_Reproduce",
+        "_StartMigrate",
+        "_EndMigrate"
+      ],
+      "segment": "SIMTWO_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T12:58:08.141841+00:00",
+      "components": [
+        "simtwo:1378",
+        "simtwo:3D4C",
+        "simtwo:3DF2",
+        "simtwo:3E6C"
+      ]
     }
   },
   "assignments": [
@@ -1901,19 +1939,6 @@
       "reviewed": "2026-09-26T21:39:28.605504+00:00"
     },
     {
-      "id": "asg-simtwo-1378-ogi",
-      "context": "simtwo:1378",
-      "profile": "ogi",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/FollowBoyDir-c4608a8423.json",
-        "evidence/experiments/optimizer-profile/probes/SimKidOutside.json"
-      ],
-      "reason": "The nine-word 0xffff fill of match_position is a far memset site, not a zero aggregate; adding the natural call improves _SimKidOutside from 42/692 opcodes and 234 bytes under og to 49/692 and 230 bytes under ogi. Supersedes asg-simtwo-1378-og. Admitted sources of the context compile identically under ogi (supervisor check 2026-09-26).",
-      "reviewed": "2026-09-26T21:39:29.784434+00:00"
-    },
-    {
       "id": "asg-simant-01b6-oi-ga",
       "context": "simant:01B6",
       "profile": "oi-ga",
@@ -2192,6 +2217,27 @@
       },
       "reviewed": "2026-12-12T12:53:26.456094+00:00",
       "supersedes": "asg-simone-5ad2-og"
+    },
+    {
+      "id": "asg-simtwo-1378-3e6c-unit",
+      "context": "simtwo:1378-3E6C",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/simtwo_1378-3E6C/RESULTS.json",
+        "evidence/experiments/units/simtwo_1378-3E6C/REPORT.md",
+        "evidence/experiments/units/simtwo_1378-3E6C/source.c"
+      ],
+      "reason": "Replace all 24 yard publics through EndMigrate. SimColonies expands Reproduce across the previous component boundary and the complete member matches under the global flags.",
+      "previous_profiles": {
+        "simtwo:1378": "ogi",
+        "simtwo:3D4C": "baseline",
+        "simtwo:3DF2": "baseline",
+        "simtwo:3E6C": "baseline"
+      },
+      "reviewed": "2026-12-12T12:58:08.141841+00:00",
+      "supersedes": "asg-simtwo-1378-ogi"
     }
   ],
   "refutations": [
