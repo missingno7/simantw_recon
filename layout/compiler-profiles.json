@@ -1784,6 +1784,30 @@
         "simant:673A",
         "simant:6954"
       ]
+    },
+    "antedit:675E-6EC8": {
+      "publics": [
+        "_EditScentMenu",
+        "_EditToolsMenu",
+        "_win_DrawExamineWindow",
+        "_MagnifyMenu",
+        "_AntMenu",
+        "_SetExpTool",
+        "_DoWarnSetB",
+        "_DoHealthSetY",
+        "_DoTab"
+      ],
+      "segment": "ANTEDIT_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T14:31:55.166886+00:00",
+      "components": [
+        "antedit:675E",
+        "antedit:67C6",
+        "antedit:6E1C",
+        "antedit:6E72",
+        "antedit:6EC8"
+      ]
     }
   },
   "assignments": [
@@ -1865,18 +1889,6 @@
       "reason": "Replace all three red nest objects with 28 DOS-derived Win16 publics, the mode table and selector pool. Only og with /Ob2 matches.",
       "reviewed": "2026-12-12T12:32:02.503423+00:00",
       "supersedes": "asg-simant1-5344-og"
-    },
-    {
-      "id": "asg-antedit-67c6-og",
-      "context": "antedit:67C6",
-      "profile": "og",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/AntMenu-ac97d119f4.json"
-      ],
-      "reason": "AntMenu natural source (far MeMode global, selection translated in place through cmd) aligns 83/83 opcodes at the target size 232 bytes under og/og-ga/ogi versus 76/83 (226 bytes) under baseline/ga; the only remaining difference is the frame immediate (ENTER 8,0 vs 4,0: one extra untouched 4-byte home). og is the minimal profile explaining the &MeMode frame home + LES reloads and the cross-jumped win_DoProxMenu call site.",
-      "reviewed": "2026-09-21T22:00:45.780106+00:00"
     },
     {
       "id": "asg-simant1-0000-og-ob2",
@@ -2805,6 +2817,28 @@
       },
       "reviewed": "2026-12-12T14:27:34.826704+00:00",
       "supersedes": "asg-simant-9d04-og"
+    },
+    {
+      "id": "asg-antedit-675e-6ec8-unit",
+      "context": "antedit:675E-6EC8",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/antedit_675E-6EC8/RESULTS.json",
+        "evidence/experiments/units/antedit_675E-6EC8/REPORT.md",
+        "evidence/experiments/units/antedit_675E-6EC8/source.c"
+      ],
+      "reason": "Reconstruct editor menus in original public order as one ANTEDIT_MODULE unit at 675E-6EE2 with the global MSC 7 profile.",
+      "previous_profiles": {
+        "antedit:675E": "baseline",
+        "antedit:67C6": "og",
+        "antedit:6E1C": "baseline",
+        "antedit:6E72": "baseline",
+        "antedit:6EC8": "baseline"
+      },
+      "reviewed": "2026-12-12T14:31:55.166886+00:00",
+      "supersedes": "asg-antedit-67c6-og"
     }
   ],
   "refutations": [
