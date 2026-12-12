@@ -82,7 +82,7 @@ def infer(module, data, raw, image, symbols, placements, anchors):
     _require(1 <= sg <= min(len(image['segments']), len(symbols['segments'])), 'unknown selector')
     ns, syms = image['segments'][sg - 1], symbols['segments'][sg - 1]
     stop = base + length
-    _require(ns['kind'] == 'DATA' and syms['number'] == sg and syms['name'] == 'SIMANT_DATA_GROUP'
+    _require(ns['kind'] == 'DATA' and syms['number'] == sg and syms['name'] in ('SIMANT_DATA_GROUP', 'PACK')
              and base >= 0 and base % 16 == 0 and stop <= min(ns['logical_size'], 65536)
              and ns['file_offset'] + stop <= len(raw), 'wrong segment, alignment or bounds')
     _require(not any(base <= p['offset'] < stop for p in syms['symbols']), 'contains MAPSYM public')
@@ -116,7 +116,7 @@ def infer(module, data, raw, image, symbols, placements, anchors):
 
 
 
-def check_owners(members, zero_claims):
+def check_owners(members, zero_claims, approvals=None):
     """Check projected owners including chain sites and uncredited holes.
 
     The matcher alone knows one object. Only the image has all retained
@@ -136,7 +136,9 @@ def check_owners(members, zero_claims):
                         start = part['original_offset']
                         ranges.extend((start + a, start + b) for a, b in part['initialized_ranges'])
                 for a, b in ranges:
-                    _require(a >= hi or b <= lo, 'overlap at %04X:%04X with %s' % (sg, max(lo, a), other))
+                    allowed = (approvals or {}).get((owner, other), ())
+                    for pos in range(max(a, lo), min(b, hi)):
+                        _require((sg, pos) in allowed, 'overlap at %04X:%04X with %s' % (sg, pos, other))
             for pos in range(lo, hi):
                 _require(zero_claims.get((sg, pos), owner) == owner,
                          'zero-fill overlap at %04X:%04X' % (sg, pos))

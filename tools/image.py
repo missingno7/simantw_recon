@@ -205,7 +205,7 @@ def scaffold_ranges(manifest):
     return result
 
 
-def build(debt=False, manifest=None, write=True, recovery=None):
+def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold=False):
     raw = fixture('SIMANTW.EXE'); image = ne.parse(raw); symbols = mapsym.parse(fixture('SIMANTW.SYM'))
     imports = import_symbols(ROOT / 'toolchain/sdk300/WLIB/LIBW.LIB')
     size = len(raw)
@@ -343,6 +343,12 @@ def build(debt=False, manifest=None, write=True, recovery=None):
     for row in manifest['game_objects']:
         symbols_of[row['object']].append(row['symbol'])
     scaffold_data = scaffold_ranges(manifest)
+    import ownership_transfer as transfer
+    if correct_scaffold and write:
+        raise FormatError('scaffold correction is an isolated baseline check only')
+    cuts, approvals = transfer.checked_transfers(
+        recovery.get('unit_transfers', []), manifest, recovery,
+        lambda m: regenerate(m, raw, image, symbols, imports))
     seen = {}
     objects = [(row['object'], 'C', row['symbol']) for row in manifest['game_objects']] + \
               [(row['object'], 'RUNTIME', row['member']) for row in manifest['runtime_objects']]
@@ -370,8 +376,15 @@ def build(debt=False, manifest=None, write=True, recovery=None):
         member_ranges.append((o, comparison.get('private_far_evidence', []), [
             {k: part[k] for k in ('original_segment', 'original_offset', 'initialized_ranges')}
             for part in comparison.get('contributions', [])]))
+        if correct_scaffold and digest == transfer.YELLOW_OBJECT:
+            row = next(r for r in manifest['game_objects'] if r['object'] == path)
+            cuts[digest] = transfer.scaffold_correction(
+                row, recovery['targets'][label], module, comparison, image, symbols)
+        trim = cuts.get(digest, ())
         stand_in = scaffold_data.get(path, ())
         for (segment, offset), (byte, is_chain) in placed.items():
+            if (segment, offset) in trim:
+                continue
             if segment == 10 and any(lo <= offset < hi for lo, hi in stand_in):
                 # Layout stand-in for unclaimed members' data (a scaffold filler
                 # copied from the image): compared by the unit gate, never owned.
@@ -414,7 +427,8 @@ def build(debt=False, manifest=None, write=True, recovery=None):
 
     import private_far
     try:
-        private_far.check_owners(member_ranges, far_bss_claimed)
+        private_far.check_owners(member_ranges, far_bss_claimed,
+            {(seen[new], seen[old]): keys for (new, old), keys in approvals.items()})
     except FormatError as exc:
         problems.append(str(exc))
 

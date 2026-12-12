@@ -3,6 +3,10 @@
     python tools/integrate.py SRC.c --component OBJECT --extra /Ob2 --reason TEXT
     python tools/integrate.py SRC.c --component FIRST [--through LAST] --profile unit --reason TEXT
 
+Use --also COMPONENT=SOURCE to stage another complete component with
+the same reason and provenance. --supersede ID[,ID] explicitly requests
+receipt-bound historical ownership changes. IDs are exact source stems.
+
 The existing tools resolve ROOT from their own file locations. Run them in a
 private build tree, including their locks, DOS volumes and compiler cache.
 Only a supervisor publication installs the validated outputs under the live lock.
@@ -75,7 +79,7 @@ def snapshot(dest, full):
 
 def control(source, segment, parent, extra, negative=False, allow_neutral=False):
     label = parent if allow_neutral else (extra or 'profile')
-    out = ROOT / 'build/controls' / label.lstrip('/')
+    out = ROOT / 'build/controls' / Path(source).parent.name / label.lstrip('/')
     args = [sys.executable, '-B', 'tools/unit_check.py', source, '--segment', segment,
             '--profile', parent, '--real', '--out', out]
     if extra:
@@ -282,8 +286,7 @@ def retained_zero_owners(claims, retained):
     return {'%04X:%04X' % key: path for key, path in sorted(owners.items())}
 
 
-def preflight(spec, proof, winner, manifest):
-    current = recipes()
+def proof_scope(spec, proof, winner, current):
     old = prior_recipes(current, spec['members'])
     receipt = proof['receipt']
     require(proof['admitted'] and proof['verify_only'] and proof['unit'] == spec['unit']
@@ -291,6 +294,13 @@ def preflight(spec, proof, winner, manifest):
             and receipt['object_identity']['sha256'] == winner['object_sha256']
             and proof['publics'] == sorted(spec['members']) == sorted(proof['targets'])
             and proof['superseded_recipes'] == old, 'verification scope, source, object or supersession drift')
+    return old
+
+
+def preflight(spec, proof, winner, manifest):
+    current = recipes()
+    old = proof_scope(spec, proof, winner, current)
+    receipt = proof['receipt']
     rows = manifest['game_objects']
     removed = [r for r in rows if r['symbol'] in old]
     kept = [r for r in rows if r['symbol'] not in old]
@@ -364,10 +374,8 @@ def promote(args, unit, verify_only):
     return json.loads(run.stdout)
 
 
-def stage():
-    """Run only in the copied tree. Even final promotion and validation are isolated."""
+def prepare(args):
     from verify_recovery import verify
-    args = argparse.Namespace(**read_json(ROOT / 'build/request.json'))
     comp = (profiles.unit_context(args.component, args.through) if args.profile
             else tu_assembly.topology_units()[args.component])
     cid = comp['id']
@@ -413,26 +421,46 @@ def stage():
     require(checked['admission'] == 'PASSED', 'verify-only failed')
     print('Verify-only passed. Checking initialized positions and both images.', file=sys.stderr, flush=True)
     proof = read_json(ROOT / checked['evidence'])
-    result = preflight(spec, proof, winner, manifest)
+    result = {}
     if args.profile:
         settings = read_json(folder / 'RESULTS.json')['settings']
         result['controls'] = {k: v['outcome'] for k, v in settings.items() if k != 'unit'}
         result['diagnostics'] = winner['logs']['c2_emu'].strip()
     result.update(component=cid, unit=unit, id=checked['id'], profile=name, publics=len(comp['publics']),
                   result=checked['result'], object_sha256=winner['object_sha256'], published=False)
+    return spec, proof, winner, manifest, result
+
+
+def validate_stage(result):
+    validation = subprocess.run([sys.executable, '-B', 'tools/validate.py'], cwd=ROOT)
+    if validation.returncode:
+        log = ROOT / 'build/validation/tests.log'
+        raise FormatError('validation failed. ' + (log.read_text(encoding='utf-8')[-3000:] if log.exists() else ''))
+    require(totals(recipes(), read_json(ROOT / 'docs/image.json')) == result['after'],
+            'validation totals differ from preflight')
+
+
+def stage():
+    """Only run inside the disposable copy."""
+    requests = [argparse.Namespace(**item) for item in read_json(ROOT / 'build/request.json')]
+    prepared = [prepare(args) for args in requests]
+    args = requests[0]
+    if args.supersede is not None or len(requests) > 1:
+        import unit_transaction
+        result = unit_transaction.review(requests, prepared)
+        write_json(ROOT / 'build/result.json', result)
+        return
+    spec, proof, winner, manifest, result = prepared[0]
+    result.update(preflight(spec, proof, winner, manifest))
+    unit = result['unit']
     if args.publish:
         promoted = promote(args, unit, False)
-        require(promoted['status'] == 'PROMOTED' and promoted['id'] == checked['id']
+        require(promoted['status'] == 'PROMOTED' and promoted['id'] == proof['id']
                 and promoted['symbols'] == proof['publics'], 'publication scope changed')
         actual = read_json(ROOT / promoted['evidence'])
         require(actual['receipt']['object_identity'] == proof['receipt']['object_identity']
                 and actual['superseded_recipes'] == proof['superseded_recipes'], 'published object or prior rows changed')
-        validation = subprocess.run([sys.executable, '-B', 'tools/validate.py'], cwd=ROOT)
-        if validation.returncode:
-            log = ROOT / 'build/validation/tests.log'
-            raise FormatError('validation failed. ' + (log.read_text(encoding='utf-8')[-3000:] if log.exists() else ''))
-        require(totals(recipes(), read_json(ROOT / 'docs/image.json')) == result['after'],
-                'validation totals differ from preflight')
+        validate_stage(result)
         result.update(provenance=promoted['provenance'], receipt_object=actual['receipt']['object'])
     write_json(ROOT / 'build/result.json', result)
 
@@ -476,7 +504,7 @@ def baseline():
     return {p: identity(ROOT / p) if (ROOT / p).exists() else None for p in paths}
 
 
-def integrate(args):
+def delivery(args):
     if args.publish:
         require(os.environ.get('SIMANTW_WORKER') == 'supervisor', 'set SIMANTW_WORKER=supervisor to publish')
     cid = args.component
@@ -490,47 +518,73 @@ def integrate(args):
     require(source.is_relative_to(ROOT) and source.suffix.lower() == '.c' and report.is_relative_to(ROOT)
             and report.read_bytes().strip(), 'need a repository C source and nonempty worker REPORT.md')
     folder = 'evidence/experiments/units/' + scope['id'].replace(':', '_')
+    return scope, source, report, folder
+
+
+def integrate(args):
+    requests = [args]
+    if args.also or args.supersede is not None:
+        require(args.profile == 'unit', 'group and ownership options require --profile unit')
+    for item in args.also:
+        cid, sep, path = item.partition('=')
+        require(sep and path, 'expected --also COMPONENT=SOURCE')
+        requests.append(argparse.Namespace(**{**vars(args), 'source': path, 'component': cid,
+                                             'through': None, 'evidence_from': None}))
+    inputs = [delivery(r) for r in requests]
+    components = [cid for scope, *_ in inputs for cid in scope['components']]
+    require(len(set(components)) == len(components), 'overlapping transaction components')
     WORK.mkdir(parents=True, exist_ok=True)
     with publication.publication_lock() if args.publish else nullcontext():
-        for component in scope['components']:
+        for component in components:
             unit_owner.require(component, 'supervisor')
         require(not publication.JOURNAL.exists() or read_json(publication.JOURNAL)['status'] != 'PREPARED',
                 'pending publication, recover it first')
-        require(not (ROOT / folder).exists(), 'unit evidence already exists: ' + folder)
+        for _, _, _, folder in inputs:
+            require(not (ROOT / folder).exists(), 'unit evidence already exists: ' + folder)
         original = baseline()
         # Full validation invokes MSC 6 as well as MSC 7. The former cannot
         # open intermediates with a deeply nested absolute DOS TMP path.
         scratch = ROOT / 'build' if args.publish else WORK
         with tempfile.TemporaryDirectory(dir=scratch, prefix='', ignore_cleanup_errors=True) as tmp:
             dest = Path(tmp)
-            print('Preparing isolated snapshot for', cid, file=sys.stderr, flush=True)
+            print('Preparing isolated snapshot for', components, file=sys.stderr, flush=True)
             snapshot(dest, args.publish)
-            (dest / folder).mkdir(parents=True)
-            shutil.copyfile(source, dest / folder / 'source.c')
-            shutil.copyfile(report, dest / folder / 'REPORT.md')
-            write_json(dest / 'build/request.json', dict(vars(args), folder=folder))
+            batch = []
+            for request, (_, source, report, folder) in zip(requests, inputs):
+                (dest / folder).mkdir(parents=True)
+                shutil.copyfile(source, dest / folder / 'source.c')
+                shutil.copyfile(report, dest / folder / 'REPORT.md')
+                batch.append(dict(vars(request), folder=folder))
+            write_json(dest / 'build/request.json', batch)
             env = dict(os.environ, SIMANT_COMPILER_REFERENCE='1', PYTHONDONTWRITEBYTECODE='1',
                        TEMP=tmp, TMP=tmp, TMPDIR=tmp)
             subprocess.run([sys.executable, '-B', '-c', "import sys; sys.path.insert(0,'tools'); import integrate; integrate.stage()"],
                            env=env, cwd=dest, stdout=sys.stderr, check=True)
             result = read_json(dest / 'build/result.json')
-            require(result['component'] == scope['id'], 'reviewed scope changed')
             require(original == baseline(), 'canonical inputs changed during integration, retry from a fresh snapshot')
-            unit = 'evidence/recovery/units/' + result['unit']
-            ident = result['id']
-            new = ['src/recovered/' + ident + '.c', 'evidence/recovery/promotions/' + ident + '.json',
-                   'build/recovered/' + ident + '.obj']
-            for name in [unit] + new:
-                require(not (ROOT / name).exists(), 'would overwrite existing unit artifact ' + name)
-            require(source.read_bytes() == (dest / folder / 'source.c').read_bytes()
-                    and report.read_bytes() == (dest / folder / 'REPORT.md').read_bytes(), 'worker delivery changed')
+            members = result.get('deliveries', [result])
+            require(len(members) == len(inputs), 'transaction size changed')
+            new = []
+            for (scope, source, report, folder), member in zip(inputs, members):
+                require(member['component'] == scope['id'], 'reviewed scope changed')
+                unit = 'evidence/recovery/units/' + member['unit']
+                ident = member['id']
+                paths = ['src/recovered/' + ident + '.c', 'evidence/recovery/promotions/' + ident + '.json',
+                         'build/recovered/' + ident + '.obj']
+                for name in [unit] + paths:
+                    require(not (ROOT / name).exists(), 'would overwrite existing unit artifact ' + name)
+                require(source.read_bytes() == (dest / folder / 'source.c').read_bytes()
+                        and report.read_bytes() == (dest / folder / 'REPORT.md').read_bytes(), 'worker delivery changed')
+                if args.publish:
+                    new.extend(paths)
+                    new.append(member['receipt_object'])
+                    require(not (ROOT / new[-1]).exists(), 'receipt path collision')
+                    for tree in (folder, unit):
+                        new.extend(p.relative_to(dest).as_posix() for p in (dest / tree).rglob('*') if p.is_file())
             if args.publish:
-                new.append(result['receipt_object'])
-                require(not (ROOT / new[-1]).exists(), 'receipt path collision')
-                for tree in (folder, unit):
-                    new.extend(p.relative_to(dest).as_posix() for p in (dest / tree).rglob('*') if p.is_file())
+                require(len(set(new)) == len(new), 'transaction path collision')
                 with unit_owner._lock():
-                    for component in scope['components']:
+                    for component in components:
                         unit_owner.require(component, 'supervisor')
                     install(dest, new + [CATALOG, PROVENANCE, 'docs/image.json', 'build/image/ledger.json',
                                          'build/image/SIMANTW.EXE'], ident)
@@ -549,6 +603,9 @@ def main():
     parser.add_argument('--reason', required=True)
     parser.add_argument('--steered')
     parser.add_argument('--evidence-from', help='directory containing REPORT.md (defaults to source directory)')
+    parser.add_argument('--also', action='append', default=[], metavar='COMPONENT=SOURCE',
+                        help='another complete component in the same transaction, sharing reason and steering')
+    parser.add_argument('--supersede', help='comma-separated exact source stems to audit and transfer')
     parser.add_argument('--publish', action='store_true', help='requires SIMANTW_WORKER=supervisor')
     print(json.dumps(integrate(parser.parse_args()), indent=2))
 

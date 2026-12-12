@@ -268,7 +268,7 @@ def function_flags(symbol):
 
 
 def admit(label, publics, source_bytes, flags, profile, summary, verify_only, unit=None, scaffold=None, data=False,
-          language='c', assembler_version=None, rework=False):
+          language='c', assembler_version=None, rework=False, collect=None):
     """Compile the frozen source and admit every public, or change nothing."""
     with publication.publication_lock():
         publication.recover()
@@ -371,6 +371,12 @@ def admit(label, publics, source_bytes, flags, profile, summary, verify_only, un
                     target['scaffold'] = scaffold
                 current['targets'][name] = target
                 game[name] = dict(symbol=name, object=relative(stored), identity=identity(stored), receipt=receipt)
+            if collect is not None:
+                # The isolated group coordinator verifies and installs the union
+                # once. No single-member transition may reach the live ledger.
+                collect.append((proof, [game[name] for name in targets]))
+                created = False
+                return
             manifest['game_objects'] = list(game.values())
             verified = verify(manifest, current['targets'], publish=False)
             # The whole executable must still rebuild exactly from admitted
@@ -485,7 +491,7 @@ def promote_function(symbol, path, summary=None, verify_only=False, assembler_ve
     return admit(symbol.lstrip('_'), [symbol], source_bytes, flags, profile, semantic_summary(text, summary), verify_only, rework=rework)
 
 
-def promote_unit(unit_id, reason, verify_only=False, steered=None):
+def promote_unit(unit_id, reason, verify_only=False, steered=None, collect=None):
     from tu_assembly import UNITS
     if not re.fullmatch(r'[A-Za-z0-9_]+', unit_id):
         raise FormatError('invalid unit id')
@@ -518,7 +524,7 @@ def promote_unit(unit_id, reason, verify_only=False, steered=None):
     if has_pragma_optimize and not (steered and steered.strip()):
         raise FormatError('reviewed #pragma optimize requires --steered text for EXACT_STEERED provenance')
     profile = compiler_profiles.resolve(members[0])
-    return admit('tu_' + unit_id, members, path.read_bytes(), spec['flags'], profile, 'Unit assembly %s: %s' % (unit_id, reason), verify_only, unit=unit_id, scaffold=scaffold)
+    return admit('tu_' + unit_id, members, path.read_bytes(), spec['flags'], profile, 'Unit assembly %s: %s' % (unit_id, reason), verify_only, unit=unit_id, scaffold=scaffold, collect=collect)
 
 
 def promote_asm_module(path, summary=None, verify_only=False, assembler_version='masm600', asm_flags=None):
