@@ -2455,6 +2455,47 @@
         "simtwo:E406",
         "simtwo:E4E8"
       ]
+    },
+    "gr:768C-7712": {
+      "publics": [
+        "_UncompressDACInstrument",
+        "_IsMMMidiAvail",
+        "_IsMMWaveAvail",
+        "_CheckMMWave",
+        "_IsDLLAvail",
+        "_snd_Install",
+        "_snd_Deinstall",
+        "_snd_IsSongDone",
+        "_musSoundBlasterClose",
+        "_vocSoundBlasterClose",
+        "_vocMciClose",
+        "_SoundBlasterMessage",
+        "_MciMessage",
+        "_MusicInit",
+        "_SysBeep",
+        "_myBeginSoundList",
+        "_StopSong",
+        "_ExtractDWord",
+        "_ExtractWord",
+        "_ExtractVariableLen",
+        "_Extract24BitVal",
+        "_myBeginSong",
+        "_MciOutWave",
+        "_myBeginSound",
+        "_mySoundIsDone",
+        "_myBeginSoundReverse",
+        "_mySongIsDone",
+        "_MultiMediaSong",
+        "_myServiceSong"
+      ],
+      "segment": "GR_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T17:02:34.074768+00:00",
+      "components": [
+        "gr:768C",
+        "gr:7712"
+      ]
     }
   },
   "assignments": [
@@ -2791,20 +2832,6 @@
       ],
       "reason": "Keeps the /GA evidence of asg-simant-01b6-ga (MYENUMFUNC) and adds /Oi: WINMAIN's REPE CMPSB/CMPSW compare sites are inline memcmp, and its natural source improves from 291/581 to 303/581 opcodes only with /Oi (oi minimal over baseline; og adds nothing). Supersedes asg-simant-01b6-ga; admitted sources of the context compile identically under oi-ga (supervisor check 2026-09-26).",
       "reviewed": "2026-09-26T21:39:52.581881+00:00"
-    },
-    {
-      "id": "asg-gr-7712-ogi",
-      "context": "gr:7712",
-      "profile": "ogi",
-      "symbols": [],
-      "strength": "STRICT",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/myBeginSong.json",
-        "evidence/experiments/optimizer-profile/probes/snd_Install.json",
-        "evidence/experiments/optimizer-profile/probes/IsDLLAvail.json"
-      ],
-      "reason": "_IsDLLAvail reaches STRONGLY_SUPPORTED_MEMBER only under ogi (122/122 opcodes, 17/17 fixups; oi 120/122: /Og makes the third lstrcat reload the name segment through AX), and ogi is at least as good as oi for _myBeginSong (148 vs 143) and _snd_Install (241). Supersedes asg-gr-7712-oi (oi chosen when the earlier probes tied); admitted sources of the context compile identically under ogi (supervisor check 2026-09-27).",
-      "reviewed": "2026-09-26T22:20:16.141922+00:00"
     },
     {
       "id": "asg-gr-5492-og",
@@ -3821,6 +3848,25 @@
       },
       "reviewed": "2026-12-12T16:57:36.873575+00:00",
       "supersedes": "asg-simtwo-e406-og"
+    },
+    {
+      "id": "asg-gr-768c-7712-unit",
+      "context": "gr:768C-7712",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/gr_768C-7712/RESULTS.json",
+        "evidence/experiments/units/gr_768C-7712/REPORT.md",
+        "evidence/experiments/units/gr_768C-7712/source.c"
+      ],
+      "reason": "Reconstruct sound with decoder in original public order as one GR_MODULE unit at 768C-A264 with the global MSC 7 profile. Include the preceding decoder expanded into three call sites. Explicitly initialize the 42 bytes of static sound state to zero to preserve the earlier 32 initialized bytes.",
+      "previous_profiles": {
+        "gr:768C": "baseline",
+        "gr:7712": "ogi"
+      },
+      "reviewed": "2026-12-12T17:02:34.074768+00:00",
+      "supersedes": "asg-gr-7712-ogi"
     }
   ],
   "refutations": [
