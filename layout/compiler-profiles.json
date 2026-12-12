@@ -1353,21 +1353,40 @@
         "simtwo:3DF2",
         "simtwo:3E6C"
       ]
+    },
+    "simtwo:3EF8-4CDC": {
+      "publics": [
+        "_InitSow",
+        "_DoSow",
+        "_InitAntLions",
+        "_AddRandAntLion",
+        "_AddAntLion",
+        "_DoAntLions",
+        "_SetAntLion",
+        "_FindInLionList",
+        "_KillAntLion",
+        "_InitPillar",
+        "_DoPillar",
+        "_StorePillarMap",
+        "_ReplacePillarMap",
+        "_MakeAPill",
+        "_PlacePillTile",
+        "_PillGetLife",
+        "_IsPillDead",
+        "_MakePillFood",
+        "_PillFoodTile"
+      ],
+      "segment": "SIMTWO_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T13:02:18.050918+00:00",
+      "components": [
+        "simtwo:3EF8",
+        "simtwo:4CDC"
+      ]
     }
   },
   "assignments": [
-    {
-      "id": "asg-simtwo-4cdc-og",
-      "context": "simtwo:4CDC",
-      "profile": "og",
-      "symbols": [],
-      "strength": "STRICT",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/IsPillDead-8cef0d554b.json"
-      ],
-      "reason": "IsPillDead reaches STRONGLY_SUPPORTED_MEMBER only under /Og (probe); the pillar object (DoPillar..PillFoodTile, 16 shared selector-pool joins) shares one compiler profile; no admitted member of the context changes under /Og (invariance evidence).",
-      "reviewed": "2026-09-21T17:34:43.716176+00:00"
-    },
     {
       "id": "asg-antedit-9024-og",
       "context": "antedit:9024",
@@ -1630,19 +1649,6 @@
       ],
       "reason": "/Og improves EditMessage from 104/115 to 113/115 opcodes, removes four register-only differences, and moves the candidate from 322/351 to 350/351 bytes. Global CSE of the repeated duration arithmetic explains the change; this singleton component has no admitted members or refutation.",
       "reviewed": "2026-09-26T08:29:00.560885+00:00"
-    },
-    {
-      "id": "asg-simtwo-3ef8-og",
-      "context": "simtwo:3EF8",
-      "profile": "og",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/InitPillar.json",
-        "evidence/experiments/optimizer-profile/probes/InitSow.json"
-      ],
-      "reason": "/Og improves InitPillar from 79/82 to 81/82 opcodes and InitSow from 45/48 to 47/48, while reducing each candidate by six bytes. Global CSE of repeated MapA address calculations explains the register/code-size shift. All three admitted members remained exact under og in source-copy search controls; no refutation applies.",
-      "reviewed": "2026-09-26T08:29:09.490780+00:00"
     },
     {
       "id": "asg-simtwo-8176-og",
@@ -2238,6 +2244,28 @@
       },
       "reviewed": "2026-12-12T12:58:08.141841+00:00",
       "supersedes": "asg-simtwo-1378-ogi"
+    },
+    {
+      "id": "asg-simtwo-3ef8-4cdc-unit",
+      "context": "simtwo:3EF8-4CDC",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/simtwo_3EF8-4CDC/RESULTS.json",
+        "evidence/experiments/units/simtwo_3EF8-4CDC/REPORT.md",
+        "evidence/experiments/units/simtwo_3EF8-4CDC/source.c"
+      ],
+      "reason": "Replace both contiguous surface creature components with one complete 19-public object from InitSow through PillFoodTile, including both selector runs.",
+      "previous_profiles": {
+        "simtwo:3EF8": "og",
+        "simtwo:4CDC": "og"
+      },
+      "reviewed": "2026-12-12T13:02:18.050918+00:00",
+      "supersedes": [
+        "asg-simtwo-4cdc-og",
+        "asg-simtwo-3ef8-og"
+      ]
     }
   ],
   "refutations": [
