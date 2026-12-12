@@ -1808,6 +1808,35 @@
         "antedit:6E72",
         "antedit:6EC8"
       ]
+    },
+    "gr:63BC-7536": {
+      "publics": [
+        "_hanim_PrintSet",
+        "__hanim_FindObject",
+        "_hanim_AddAnimObject",
+        "_hanim_RemoveAnimObject",
+        "_hanim_RemoveAllAnimObjects",
+        "_hanim_ActuallyRemoveAnimObjects",
+        "_hanim_HideObject",
+        "_hanim_ShowObject",
+        "_hanim_SetObjectPos",
+        "_hanim_MakeAnimSet",
+        "_hanim_RemoveAnimSet",
+        "_hanim_RenderAnimSet",
+        "_gr_GetFromBuf",
+        "_gr_PutToBuf"
+      ],
+      "segment": "GR_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T14:36:22.276802+00:00",
+      "components": [
+        "gr:63BC",
+        "gr:63CA",
+        "gr:6410",
+        "gr:73E0",
+        "gr:7536"
+      ]
     }
   },
   "assignments": [
@@ -1822,18 +1851,6 @@
       ],
       "reason": "SeparateFile reaches CONFIRMED_MEMBER only under /Og (probe); its object context is not yet located by selector-pool evidence, so the scope is the function's own component.",
       "reviewed": "2026-09-21T17:34:45.919706+00:00"
-    },
-    {
-      "id": "asg-gr-6410-og",
-      "context": "gr:6410",
-      "profile": "og",
-      "symbols": [],
-      "strength": "STRICT",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/hanim_RemoveAnimSet-91a33c0781.json"
-      ],
-      "reason": "hanim_RemoveAnimSet reaches CONFIRMED_MEMBER only under /Og (probe); the hanim animation object (10 functions, shared slots BF74/BF76) shares one profile; hanim_MakeAnimSet admitted and /Og-invariant",
-      "reviewed": "2026-09-21T17:57:53.780400+00:00"
     },
     {
       "id": "asg-simtwo-be30-og",
@@ -2036,18 +2053,6 @@
       ],
       "reason": "The source-row _fmemcpy candidate improves from 213/314 to 226/314 aligned opcodes only under /Oegilw; the target copy is rep movsw/adc cx,cx/rep movsb. The topology component is the singleton _DoMonoBitmap and has no admitted members or contradicting refutation.",
       "reviewed": "2026-09-26T15:11:24.279072+00:00"
-    },
-    {
-      "id": "asg-gr-73e0-ogi",
-      "context": "gr:73E0",
-      "profile": "ogi",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/gr_GetFromBuf.json"
-      ],
-      "reason": "Natural _fmemcpy row copies improve from 69/140 to 89/140 aligned opcodes only under /Oegilw, matching the two REP MOVSW row-copy sites. The topology component is the singleton _gr_GetFromBuf with no admitted members or contradicting refutation.",
-      "reviewed": "2026-09-26T15:11:24.501227+00:00"
     },
     {
       "id": "asg-gr-4c36-ogi",
@@ -2839,6 +2844,31 @@
       },
       "reviewed": "2026-12-12T14:31:55.166886+00:00",
       "supersedes": "asg-antedit-67c6-og"
+    },
+    {
+      "id": "asg-gr-63bc-7536-unit",
+      "context": "gr:63BC-7536",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/gr_63BC-7536/RESULTS.json",
+        "evidence/experiments/units/gr_63BC-7536/REPORT.md",
+        "evidence/experiments/units/gr_63BC-7536/source.c"
+      ],
+      "reason": "Reconstruct anim in original public order as one GR_MODULE unit at 63BC-768C with the global MSC 7 profile.",
+      "previous_profiles": {
+        "gr:63BC": "baseline",
+        "gr:63CA": "baseline",
+        "gr:6410": "og",
+        "gr:73E0": "ogi",
+        "gr:7536": "baseline"
+      },
+      "reviewed": "2026-12-12T14:36:22.276802+00:00",
+      "supersedes": [
+        "asg-gr-6410-og",
+        "asg-gr-73e0-ogi"
+      ]
     }
   ],
   "refutations": [
