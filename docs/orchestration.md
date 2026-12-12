@@ -1,5 +1,8 @@
 # Orchestration layer: sweep, triage, attempt history, lanes
 
+> **Historical.** Whole-unit integration superseded the fragment lanes and fleet workflow on 2026-12-12.
+> See the [current workflow](factory.md).
+
 This is a thin supervisor layer over the existing factory (context/search/promote, drafts ledger,
 parking, residue classifier, compiler service and cache, unit composer, permuter, emu_diff, typedb,
 Mac reference). It adds no new proof path. Every admission still goes through `promote.py`, which

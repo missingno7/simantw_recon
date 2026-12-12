@@ -6,8 +6,8 @@ outputs go under `build/mac/`; the Mac application is never run by this tool.
 ## Extract and index the disc
 
 ```powershell
-python tools/mac_ref.py --extract-disc "D:\Games\DOS\dos_recosystem\simantmac_forged\assets\SimAnt_CD.iso" --mac-root build/mac
-python tools/mac_ref.py --import-export-plan "D:\Games\DOS\dos_recosystem\simantmac_forged\artifacts\analysis\mac_static_lift_plan.json" --mac-root build/mac
+python tools/mac_ref.py --extract-disc PATH_TO_CD.iso --mac-root build/mac
+python tools/mac_ref.py --import-export-plan PATH_TO_MAC_LIFT_PLAN.json --mac-root build/mac
 python tools/mac_ref.py --rebuild-correspondence --mac-root build/mac
 python tools/mac_ref.py --export-shapes --mac-root build/mac
 ```
@@ -103,15 +103,11 @@ not a compiler-version fingerprint.
 
 The code-resource scan implements MacsBug's fixed 8/16-byte and variable
 length name formats. The supplied application yields 359 unnamed MPW boundaries
-and no MacsBug names matching the Win16 MAPSYM inventory. Structural matching
-currently finds two medium-confidence open pairs, `_YellowCommand` and
+and no MacsBug names matching the Win16 MAPSYM inventory. The recovery-era
+comparison found two medium-confidence pairs, `_YellowCommand` and
 `_YellowDeath`; both have exact switch case counts and retain rank 1 in all
-accepted-anchor holdout trials. The current run covers 1,132 Win16 GAME
-functions with a usable extent, 608 admitted and 524 open; 357 of the 359 Mac
-exports remain unmatched. The recovery ledger's larger 1,543-target total
-includes DATA targets, which are not function rows. No Mac A5-to-Win16 global
-name has enough independent votes yet. These counts describe this evidence
-set, not the amount of shared game source.
+accepted-anchor holdout trials. The snapshot predates the finished build.
+It yielded no independently corroborated Mac A5-to-Win16 global mapping.
 
 Mac and Windows builds use different compilers, pointer widths, integer widths,
 calling conventions, endianness, and platform APIs. Use a Mac routine to reason
@@ -119,4 +115,6 @@ about likely source shape, control flow, constants, or field access only after
 its correspondence is established. A Mac stack home or field offset is not a
 Win16 stack home or layout proof.
 
-The name-record rules are documented in [MacsBug 6.1 Reference, Appendix G](https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/developer/Macsbug/Macsbug_6.1_Reference_1989.pdf). The original [Apple MPW C language manual](https://oldcrap.org/wp-content/uploads/2023/04/apple-mac-mpw-doc-c-language.pdf) is useful when interpreting type widths. The extracted files, expected identities, and the current no-name result are recorded in `build/mac/` and `build/workers/f-study-mac/REPORT.md`.
+The extraction writes its inventories and expected identities under `build/mac/`.
+[MacsBug 6.1 Reference, Appendix G](https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/developer/Macsbug/Macsbug_6.1_Reference_1989.pdf) ·
+[Apple MPW C language manual](https://oldcrap.org/wp-content/uploads/2023/04/apple-mac-mpw-doc-c-language.pdf)

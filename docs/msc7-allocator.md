@@ -3,14 +3,14 @@
 **Status: recovered and validated.** The global register allocator and the stack-home allocator of
 `toolchain/msc700/BIN/C23216.EXE` were read out of the compiler itself by running the unmodified
 pass under Unicorn and tracing it. The rules below are transcriptions of that code, validated against
-the compiler on every admitted source. Worker `f-alloc-emu` (2026-09-29); evidence in
+the compiler on the admitted-source snapshot used for the 2026-09-29 study. Evidence is in
 `evidence/codegen-facts/MSC7-A-emu/`.
 
 ## Tools
 
 | Tool | What it does |
 |---|---|
-| `tools/c2_emu.py` | Runs C13216, C23216 and C33216 (unmodified DOSX32 images) under Unicorn with the ~24 MS32KRNL Win32 imports implemented in Python. `compile_c(source, flags)` returns the object; `python tools/c2_emu.py SRC.c --symbol _Sym`. **All 406 admitted sources give objects byte-identical to the DOSBox compiler service** (~0.2 s per compile, no DOSBox). Diagnostic only; admission still uses `search.py`/`promote.py`. |
+| `tools/c2_emu.py` | Runs C13216, C23216 and C33216 (unmodified DOSX32 images) under Unicorn with the MS32KRNL Win32 imports implemented in Python. `compile_c(source, flags)` returns the object. `python tools/c2_emu.py SRC.c --symbol _Sym`. All 406 sources in that study produced objects byte-identical to the DOSBox compiler service. Emulation is diagnostic evidence. The [build guide](factory.md) describes the whole-unit and final LINK gates. |
 | `tools/alloc_trace.py` | Per compiled function: every allocation candidate (live range) with name, class, block range, loop depth, uses, degree, weight, flags, colouring order, decision, picked register, re-pick, unassign, payoff drop and final register. `python tools/alloc_trace.py DRAFT.c --symbol _Sym [--events]`. |
 | `tools/regalloc_model.py` | Executable Python model of the allocator (colouring, post-colouring passes, home colouring). `python tools/regalloc_model.py DRAFT.c --symbol _Sym` compares model and compiler; `--homes` prints the home (stack-slot) colouring with weights. |
 

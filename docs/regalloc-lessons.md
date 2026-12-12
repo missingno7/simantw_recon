@@ -1,5 +1,8 @@
 # MSC 7.00 local allocation model
 
+> **Historical.** The whole-unit workflow superseded these fragment probes as a recovery path on 2026-12-12.
+> See the [current workflow](factory.md).
+
 Measured with the catalogued compiler and flags through `search.py`. Full sources, compiler receipts, OMF disassembly, target diffs, and strict results are in [`../evidence/experiments/regalloc/README.md`](../evidence/experiments/regalloc/README.md) and [`results.json`](../evidence/experiments/regalloc/results.json). In the examples below, the result JSON has the complete emitted function.
 
 ## Register choice

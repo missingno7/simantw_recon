@@ -1,6 +1,9 @@
 # Remaining near-exact blockers by compiler symptom
 
-Generated 2026-09-28 by `python build/supervisor/residue_report.py` from `tools/residue_clusters.py --min 0.8`. It covers 174 open GAME functions whose frontier draft reaches at least 80% aligned opcodes. Each function is classified by its EARLIEST meaningful divergence in the draft-ledger FRONTIER, the draft that fixes the earliest compiler decision. Fixup-only placement rows and jumps that land on the same aligned instruction are skipped as downstream effects. Mechanisms refer to [msc7-codegen.md](msc7-codegen.md).
+> **Historical.** The exact whole build resolved this fragment backlog on 2026-12-13.
+> See the [current workflow](../HANDOFF.md).
+
+The 2026-09-28 supervisor snapshot used `tools/residue_clusters.py --min 0.8`. It covers 174 open GAME functions whose frontier draft reaches at least 80% aligned opcodes. Each function is classified by its EARLIEST meaningful divergence in the draft-ledger FRONTIER, the draft that fixes the earliest compiler decision. Fixup-only placement rows and jumps that land on the same aligned instruction are skipped as downstream effects. Mechanisms refer to [msc7-codegen.md](msc7-codegen.md).
 
 | Cluster | Functions | Mechanism |
 |---|---:|---|

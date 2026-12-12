@@ -1,5 +1,8 @@
 # MSC 7.00 source permuter
 
+> **Historical.** DOS-first whole-unit recovery superseded fragment permutation as a recovery path on 2026-12-12.
+> See the [current workflow](factory.md).
+
 `python tools/permuter.py SOURCE.c --function _Symbol` explores semantics-preserving
 variants of one function body. The whole source file remains the compiler input; the
 function signature, pragmas and every other function stay as supplied. The optional

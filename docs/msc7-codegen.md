@@ -16,15 +16,16 @@ The knowledge base for how the locked Microsoft C/C++ 7.00 compiler turns source
 Profiles: `baseline` = `/AL /G2 /Gs /Oelw`; `og` adds `/Og`; `ogi` = `/Oegilw`; `oi`/`-ga` variants per `layout/compiler-profiles.json`.
 
 `unit` means locked MSC C/C++ 7.00 `/AL /G2 /Gs /Oegilwz /Ob2 /GA /NT<segment>`. `/NT` takes the segment named in the entry.
+`unit-zi` adds `/Zi` and is the MSC 7.00 profile used in the exact whole build.
 
 ## Contents
 1. Frame and locals: F1, L1, L6, L7
 2. Registers: R1
 3. Expressions and CSE: E15, E16, S1, S2
-4. Control flow: C1, C12, C13
+4. Control flow: C1, C12, C13, C27–C29
 5. Far pointers: P1, P2
-6. Data, literals, LINK/RC and OMF: D1?D3, LINK-D1?D2, RC-D1, OMF-D1
-   - Toolchain and profile: T1?T5, I1?I2, M1?M7
+6. Data, literals, LINK/RC and OMF: D1–D3, D5, LINK-D1–D2, RC-D1, OMF-D1–D2
+   - Toolchain and profile: T1–T6, I1–I2, M1–M7
 7. Unexplained: U1 and later
 8. Invalid evidence (must not be cited)
 
@@ -222,7 +223,7 @@ Profiles: `baseline` = `/AL /G2 /Gs /Oelw`; `og` adds `/Og`; `ogi` = `/Oegilw`; 
 **MSC7-A11A: declaration order and inline symbol IDs can change ordered operands and side-effect-free call evaluation. VERIFIED, narrow.**
 - Extern order changes operand fixups with the expression unchanged. In `build/workers/p-rednest/red_nest.c` (`/AL /G2 /Gs /Oeglw /Ob2 /NTSIMANT1_MODULE`, also `unit` in T3), put CastePopR before RpopT. The DOS order preserves public offsets but reverses six operand pairs (883/895 versus 895/895 fixups). `build/workers/p-yard/yard.c` has the same effect for DogX/DogY and BpopT/RpopT. Reports in the respective directories.
 - In `build/workers/p-yellowant/yellow_ant.c` (`unit /NTSIMANT1_MODULE`), move four LastNew externs earlier as a group. C2's sort key for _GetMyDis depends on the final argument tree, changing the order of the GetDis calls in the sum. Reversing the source addends failed. The published unit keeps the declaration order. Evidence: `p-yellowant/REPORT.md` and `i-integrate/REPORT.md` under `build/workers/`.
-- Inline control: `build/workers/q-patches/ant_lists.c`, `inline_order.py` and `REPORT.md`, `unit /NTSIMONE_MODULE`. Adding or removing a forward prototype flips the two ExitHole ModR/M bytes while the standalone CompactListA and SI/DI allocations agree. The successful standalone IDs are 255/256 and the inline IDs 487/485. No general modulus follows. In `build/workers/q-controls/colony_controls.c` (`unit /NTSIMANT_MODULE`, `trace.py --dos-names`), renaming seven helper locals leaves standalone IDs fixed but changes inline IDs, eight operand bytes across two events with all 609 fixups matching.
+- Inline control: `build/workers/q-patches/ant_lists.c`, `inline_order.py` and `REPORT.md`, `unit /NTSIMONE_MODULE`. Adding or removing a forward prototype flips the two ExitHole ModR/M bytes while the standalone CompactListA and SI/DI allocations agree. The successful standalone IDs are 255/256 and the inline IDs 487/485. No general modulus follows. In `build/workers/q-controls/colony_controls.c` (`unit /NTSIMANT_MODULE`, tracing with DOS helper names), renaming seven helper locals leaves standalone IDs fixed but changes inline IDs, eight operand bytes across two events with all 609 fixups matching.
 - Counterexamples: commuting the ant-list addition or declaring every prototype failed to match both copies. Older pressure/hash controls E15 and L1 still hold in their original settings. Validated 2026-12-12.
 
 ## 3. Expressions and CSE
@@ -356,14 +357,19 @@ Profiles: `baseline` = `/AL /G2 /Gs /Oelw`; `og` adds `/Og`; `ogi` = `/Oegilw`; 
 - Independent `unit /NT_TEXT` control: `build/workers/r-gateway/gateway.c` and `REPORT.md`. An explicit DefWindowProc return from uninitiated ACK lets the arm start the argument pushes at +0014. Falling into the default emits a jump and adds two aligned bytes.
 - Validated 2026-12-12, shell and gateway admitted. C12 and C23 still apply to their earlier controls.
 
-**MSC7-C27: C3's reciprocal copy-equivalence test can delete a reload on only one arm of a join. SUPPORTED.**
-- Reproducer: `build/workers/t-savegame/REPORT.md`, `save_load.c`, `join_control.c` and `walks.py`, `unit /NTANTEDIT_MODULE`. First walk replaces the signed-char spill reload with `8B C3`. With mutual AX/BX equivalence the second deletes it, so the body is 624 instead of 626 bytes. At the other edge the label retains the spill for BX, leaving only one-way equivalence and keeping the copy.
-- Counterexamples: a real two-predecessor label retains both copies but needs another TEST. Clobbering AX with MOV/AND retains both but changes the original memory TEST. Across 33 distinct signed-prefix bodies (132 walks), no tested source both preserved the original prefix and kept `8B C3` there. _SaveGame remains open.
-- Validated 2026-12-12, full-member and reduced diagnostic controls, `RESULTS.json` and `prefix_walks.jsonl` in the same directory.
+**MSC7-C27: C3 deletes an eligible visited word-register copy when both registers list each other or their equivalence lists share an operand descriptor. VERIFIED.**
+- For distinct registers, C33216 at `421FB4` and `421FCC` checks both directions. If either fails, `421FFA` reports the common-descriptor test. The deletion call is at `42289E`. A copy survives this test on a visit when at least one directional lookup fails and no descriptor is shared.
+- Reproducer, `unit-zi /NTFILES`: compile the complete [M87 source](../src/whole/M87.c) as SAVE.C with the [whole recipe](../layout/whole-sources.json). Use the pinned [pass emulator](../tools/c2_emu.py) for instruction traces. In a control, replace the drive query's guarded conversion with `toupper(name[0]) - '@'`. C3 turns the first spill reload into `MOV AX,BX` on walk one and deletes the same node on walk two with results `1,1`. The branch target saves one representative per register and prefers the spill for BX, leaving only the AX-to-BX direction. On both retained copies in the admitted source, the last walks return `1,0,0`.
+- Independent reduction: a word-copy probe with both lists holding only the same spill deletes the copy on the fallback lookup, even with the first directional test false. A real extra predecessor retains both copies but adds a test. An impossible predecessor folded too early loses the first copy again. Validated 2026-12-13 with the complete admitted M87 and reduced C3 traces.
 
 **MSC7-C28: a merged exit can add a C3 register walk and change equivalent register operands. VERIFIED for _win_ClearObjToEOL.**
 - Reproducer: `build/workers/t-tails/simtwo.c`, `third.py`, `RESULTS.json` and `REPORT.md`, `unit /NTSIMTWO_MODULE`. After the left unlock/return fixes the C2 ranges, give the failing right guard its own unlock/return. C3 still emits one common unlock tail, but runs six register walks instead of five. The alternating equivalent-register choices fix exactly three ModR/M bytes (+A9, +BD, +CF), with the same C2 register assignments.
 - One-exit control: 7,664/7,667 literals and 497/497 fixups. In the signed-prefix _SaveGame controls, an extra walk does not preserve the missing MOV (C27). Validated 2026-12-12, F9's admitted member.
+
+**MSC7-C29: C3 local cleanup can remove a branch and label after the last register walk. VERIFIED.**
+- C33216's outer loop runs jump optimization (`413885`), local peepholes and label cleanup (`41389A`), conditional liveness (`4138BA`), then conditional register walks (decision at `4138CF`). The first iteration can walk registers twice. The jump and shared liveness/register state governs the budgets. A changed jump pass can force a walk at zero register budget. Local cleanup has a separate change flag that can repeat the loop without forcing a walk.
+- After convergence, C3 performs return expansion, then loop motion, byte encoding, branch sizing and padding. Ordinary line or /Zi block records did not clear register equivalence on this path.
+- Reproducer, `unit-zi /NTFILES`: [M87](../src/whole/M87.c) as SAVE.C, with the C27 trace points and the pass entries above. The repeated unsigned comparisons keep an actual branch reference to the lowercase reload through four walks. Cleanup afterward drops its branch, comparison and empty label with no further walk. A shorter guard folds before the last walk and loses the copy. A changed jump pass at zero budget can also revisit and delete it. Validated 2026-12-13, [whole-build admission](../evidence/recovery/whole/build.json). The admitted source is EXACT_STEERED.
 
 ## 5. Far pointers
 
@@ -419,14 +425,25 @@ Profiles: `baseline` = `/AL /G2 /Gs /Oelw`; `og` adds `/Og`; `ogi` = `/Oegilw`; 
 - Validated 2026-12-12, both corrected members admitted.
 
 **LINK-D2: LINK 5.30 preserves logical placement constraints and relocation ordering responds to object record boundaries. SUPPORTED for the diagnostic link.**
-- Reproducer: `build/workers/l-link/REPORT.md`, `kit/replay.py primary`, `kit/inputs.json`, `kit/GAME.DEF` and `kit/primary.rsp` in that directory. MSC 7.00 `unit` and pinned mixed legacy/debug inputs as listed. LINK 5.30 `/NOD /MAP /PACKCODE /PACKDATA /ALIGN:512 /NOI /FARCALLTRANSLATION /INFORMATION` under DOSBox-X. `/FARCALLTRANSLATION` restores `90 0E E8` for same-segment far calls. Qualifying DEF data segments with `CLASS 'FAR_DATA'` avoids empty CODE segments and incorrect PRELOAD propagation.
+- The diagnostic used mixed legacy and debug objects under LINK 5.30 with `/PACKCODE`, `/PACKDATA` and `/ALIGN:512`. `/FARCALLTRANSLATION` produced `90 0E E8` for same-segment far calls. Qualifying DEF data segments with `CLASS 'FAR_DATA'` avoided empty CODE segments and incorrect PRELOAD propagation. The admitted [DEF](../src/whole/GAME.DEF) and [response](../src/whole/GAME.RSP) retain those settings.
 - On the tested byte-stable units `/Zi` splits LEDATA at public boundaries and changes chain order. With the RNG unit also using `/Zi`, segment 5 goes from 184 to zero differing chain bytes and segment 6 from 382 to 15. Wider `/Zi` changed eight units' code and generated segment names. A real-mode runner also returned zero once with a wrong chain. Check the bound NE and all relocations.
-- Validated 2026-12-12, `ten.json`, `z5.json`, `zall.json` and `primary.json`. The ten-segment diagnostic still differs by 58,214 file bytes with the excess sector counted. It leaves LINK debt open.
+- Validated 2026-12-12 on the ten-segment diagnostic, which differed by 58,214 file bytes with the excess sector counted. The exact whole build supersedes that diagnostic. OMF-D2 gives the scoped cut rule.
 
-**RC-D1: RC 3.10 with SDK 3.00 RCPP reproduces the resource table and absolute payloads on two LINK hosts. SUPPORTED.**
-- Reproducer: `build/workers/l-rc/REPORT.md`, `SIMANT.RC`, `BUILD.BAT` and `verify.py` in that directory. SDK 3.10 RC in both passes, SDK 3.00 RCPP.EXE/RCPP.ERR, LINK 5.30 `/ALIGN:512` unbound host. `RC /r SIMANT.RC` then `RC /t /30 SIMANT.RES TEST.EXE`. Reproduces 722 raw table bytes at [0490h,0762h) and 26,624 payload bytes at [77800h,7E000h), with 41 rows and shift 9.
+**MSC7-D5: tentative declaration order can affect LINK's allocation of communal symbols. VERIFIED for the whole recipe.**
+- MSC 7.00's optimized whole-unit flags changed the COMDEF order of Mcommon, M304, M305 and M316 relative to the old /Oelw builds. The changed order was identical with and without /Zi. Rotating declaration groups restored the sequence of communal allocations in the test link.
+- In the LINK 5.30 controls, swapping H_BPop and RMapPnt in M304 changed their allocation order. First mention determined that tie. A consolidated header in either tested declaration order moved allocations, including PLOCALHEAP. Neither C declaration order nor COMDEF record order alone predicts every address across the contributor objects.
+- Reproducer: [M304](../src/whole/M304.c) and the [whole source and steering manifest](../layout/whole-sources.json), `unit-zi` with each unit's catalogued segment. Compare the normal recipe's `layout.commons` and the LINK MAP with the variant after swapping the two declarations. The staged variant is diagnostic and the canonical hash gate rejects it. Validated 2026-12-13. The [allocation receipt](../evidence/recovery/whole/build.json) records the successful contributor split.
+
+**OMF-D2: C3 line events, output limits and CodeView boundaries cut LEDATA and affect NE chain order. VERIFIED for ordinary 16-bit CODE.**
+- At `41A254`, C33216 requests a flush on a line event when the existing line-pair buffer contains more than 100 dword slots. A committed pair uses two slots. At `41F880`, the pending valid line and offset are appended when the old offset is not FFFFh and both values differ from the incoming pair. Writing LINNUM closes the outstanding CODE record. A full interior buffer usually emits 52 pairs, or 51 when the pending pair collapses. End-of-function flushes can include a line-zero terminator.
+- The ordinary record cursor limit is greater than 949 and the fixup count limit is 146, tested before emission continues. With a one-byte segment index the cursor includes six bytes of overhead. The first size check at a payload of 944 or higher triggers a cut, subject to emission granularity. Size cuts leave the line buffer intact. Discontinuities, procedure and symbol boundaries, and retained CodeView labels also cut records.
+- C3 drains these FIXUPP entries in descending site order per CODE record. LINK 5.30 prepends loader sites, producing ascending sites within a record and reversing the order of records for a target. A matching semantic relocation set can therefore have different physical chain bytes.
+- Reproducer: under `unit-zi`, compile a procedure with 108 consecutive calls to one external function. With one call per line, record starts occur at code offsets 260 and 520 (decimal). Two calls per line retain the cut at 520. One source line has no interior cut. A longer single-line call run cuts after 146 fixups. A retained label can cut unchanged CODE even below the line threshold. For a real control, compare the emitted records for [M33](../src/whole/M33.c) with its four clamp tests written as single-line `else if` pairs. The [whole source manifest](../layout/whole-sources.json) records the reproducing cut at 1216h. Validated 2026-12-13 with C3 traces, controlled OMF trials and the [whole-build admission](../evidence/recovery/whole/build.json).
+
+**RC-D1: RC 3.10 with SDK 3.00 RCPP reproduces the resource table and absolute payloads. VERIFIED.**
+- Reproducer: [resource source](../src/rc31/SIMANT.RC) and `python tools/whole_link.py`. SDK 3.10 RC in both passes, SDK 3.00 RCPP.EXE/RCPP.ERR, LINK 5.30 `/ALIGN:512` unbound host. RC compiles with `/r` and binds with `/t /30`. The table has 41 rows and shift 9.
 - Omit CURSOR/ICON memory options and use bare uppercase names. RC 3.10 defaults leaves to 1010h, groups to 1030h; binding sets 1C10h/1C30h. `/30` gives expected Windows 0300h and `/T` gives NE flags 030Ah. Explicit PURE or DISCARDABLE and RC 3.00 compilation produce wrong 1030h leaves. Using only the newer binder does not fix that. Quoted names and `/K` change table bytes or placement.
-- Counterexample: the same resources on l-link's primary host start one sector late because segment 7 grows by 472 bytes. The SDK 3.10 RCPP run timed out. Validated 2026-12-12 via `probe.log`, `cases.log`, `diagnostic.log` and `game_trial.log`. Exact table on a production LINK host remains open.
+- Counterexample: on the earlier diagnostic host the payloads started one sector late because segment 7 was too large. The SDK 3.10 RCPP run timed out. The bound whole build validates absolute placement on the production LINK host. Validated 2026-12-13. [Whole-build admission](../evidence/recovery/whole/build.json)
 
 **OMF-D1: LINK 5.30 consumes the SDK Windows runtime's one-byte far-return overlays. VERIFIED for six pinned members.**
 - Reproducer: `build/workers/d-debt/REPORT.md`, `helpers.py` and `probe/TEST.RSP`, with SDK 3.00 LIBH sources ldiv.asm, lmul.asm, lrem.asm, almul.asm, uldiv.asm and LLIBCW os2/hdiff.asm (original archive members). LINK 5.30 emits the later LEDATA's `CA 08 00`, or `CA 06 00` for almul, starting at an earlier record's terminal `CB`. The 524-byte diagnostic includes the inter-member zero and the KERNEL.113 selector. The six actual members prove 521 new bytes.
@@ -450,6 +467,10 @@ Profiles: `baseline` = `/AL /G2 /Gs /Oelw`; `og` adds `/Og`; `ogi` = `/Oegilw`; 
 - Consequence: allocation residues respond to the placement of temporaries and subexpressions, which the permuter's introduce/inline-temporary mutations explore.
 
 ## 6c. Toolchain and profile
+
+**MSC7-T6: /Zi can change optimized stack homes, and real lexical scopes can restore them. VERIFIED on the measured whole units.**
+- Reproducer: compile [M69](../src/whole/M69.c) as INPUT.C under `unit-zi /NTMEDIA`. Compare the current form with `objs` widened to function scope, then compare the latter with and without /Zi. In the original widened control for hanim_RenderAnimSet, adding /Zi changed ENTER from 22h to 24h and moved BP-relative operands. Scoping `objs` from the buffer lock through its final use lets the width local reuse a home and restores the original operands. [M70](../src/whole/M70.c) uses a separate parser scope in myBeginSong and limits WaveTime to its arm in myBeginSound.
+- In [M88](../src/whole/M88.c), the scope of the invalidation rectangle restores the old homes. That refit gives the same runtime contributions with and without /Zi. Other units also retain byte-identical CODE when /Zi is toggled, even when record cuts change. The effect depends on source and unit context. Validated 2026-12-13. The [source manifest](../layout/whole-sources.json) records the affected units and their refits.
 
 **MSC7-T1: a flag-only change fixes the tested single-choice fragment or whole-unit tails. FALSIFIED for the two fixed corpora.**
 - 2026-09-28: 24 frontiers, each with its assigned profile plus a single `/Oa /Os /Ot /Oc /Oo /Oz` change or removal of `/Ow`. None became exact or moved its first divergence later. `/Os` changed 21 (20 worse), removing `/Ow` changed 8 (5 worse). The other rows reported no change in this fragment sweep (`evidence/codegen-facts/MSC7-T1/flag_sweep.py` and `flag-sweep-24-residues.json`).
@@ -513,7 +534,7 @@ Profiles: `baseline` = `/AL /G2 /Gs /Oelw`; `og` adds `/Og`; `ogi` = `/Oegilw`; 
 - A unit context raises the threshold by only 0-6 KB.
 
 **MSC7-M4: C7PATB changes the tested loader/driver binaries while leaving all three code-generation passes identical. VERIFIED.**
-- Reproducer: `build/workers/t-tails/REPORT.md`, `reproduce.py --refresh` and `RESULTS.json`. Locked MSC 7.00 versus `C:/tools/msc-7.00-c7patb`, same `unit` flags, Windows 3.1 DOSBox-X and TMP `W:\`. C13216, C23216 and C33216 hashes agree. CL has 01→00 at 0E54h. MS32KRNL.DLL has 01→00 at 2B8Ch and four differing bytes at BCh..BFh in these copies, correcting the single-byte description for this tree comparison.
+- Reproducer: compare locked MSC 7.00 with the C7PATB tree using the same `unit` flags under Windows 3.1 DOSBox-X and TMP `W:\`. C13216, C23216 and C33216 hashes agree. CL has 01→00 at 0E54h. MS32KRNL.DLL has 01→00 at 2B8Ch and four differing bytes at BCh..BFh in these copies.
 - FALSIFIED: the patch fixes the tail on any of `q-winobj/simtwo_C0B2.c`, `q-edmisc/save_load.c` or `p-sound/sound.c` (under `build/workers/`). All three real OMFs match stock and fresh stock emulation, preserving their failing verdicts. The separate c7patch.zip manifest lists no replacement code-generation pass.
 - Counterexample to a claim about all observable behavior: the patch addresses DPMI memory behavior. This test fixes the TMP and host and measures output for these inputs. The five-unit follow-up was conditional and did not run. Validated 2026-12-12.
 
@@ -544,7 +565,7 @@ Profiles: `baseline` = `/AL /G2 /Gs /Oelw`; `og` adds `/Og`; `ogi` = `/Oegilw`; 
 - **U2 `_GtRegisterClass`**: VERIFIED, resolved at ENTER 4Eh with the window-procedure assignment and a single WndClass local in `build/workers/r-gateway/gateway.c` (`REPORT.md`), `unit /NT_TEXT`. The old 68h fragment is a counterexample to treating the frame as intrinsic to that assignment. The new control demonstrates context sensitivity without isolating the precise allocator trigger. Validated 2026-12-12, gateway admitted.
 - **U3 `_win_ModeControlClosed`**: VERIFIED, resolved without a volatile pointer in `build/workers/q-controls/colony_controls.c` (`REPORT.md`), `unit /NTSIMANT_MODULE`. The fragment's folded direct push and extra reload under `volatile` remain negative controls for the old input. Validated 2026-12-12, colony controls admitted.
 - **U4 `_MowerFall`**: VERIFIED, resolved in the complete yard member (E20). The old AL/BH difference was a fragment residue.
-- **U5 `_SaveGame`**: OPEN under `unit /NTANTEDIT_MODULE`. `build/workers/t-savegame/save_load.c` is two bytes short when C3 removes `8B C3` at +80h (C27). An explicit mask places all publics and compares 6,826/6,828 literal bytes and 726/726 fixups, but changes the operation and fails. `REPORT.md` and `study.py` in the same directory cover 871 distinct whole sources without a strict repair. Validated 2026-12-12.
+- **U5 `_SaveGame`**: VERIFIED, resolved as EXACT_STEERED under `unit-zi /NTFILES` in [M87](../src/whole/M87.c). C27 and C29 explain why the plain conversion loses the copy and why the admitted conversion retains it. The original C spelling is open. Validated 2026-12-13.
 
 ## 8. Invalid evidence (do not cite)
 

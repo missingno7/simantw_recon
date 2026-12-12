@@ -1,5 +1,8 @@
 # Code-generation infrastructure phase
 
+> **Historical.** The whole-unit workflow superseded this infrastructure phase on 2026-12-12.
+> See the [current workflow](factory.md).
+
 The working profile remains MSC C/C++ 7.00 `/AL /G2 /Gs /Oelw`, with the original code-group name supplied through `/NT`. Historical patch identity is not a global recovery blocker.
 
 The subsequent model handoff (retired on 2026-09-25; git tag `checkpoint/pre-simplification-20260925`) added a bounded task queue, compact context packets, validated compiler cache, crash recovery and strict promotion admission. Its end-to-end pilot adds `_IsItWall`; current source totals are **208 functions / 4,995 bytes**. The results below retain the infrastructure-phase milestones.
@@ -23,14 +26,9 @@ python tools/codegen_grinder.py evidence/codegen/specs/DoWinHelp.json --out buil
 python tools/codegen_grinder.py evidence/codegen/specs/db_GetObjectSize.json --out build/grinder/db
 python tools/translation_units.py --spec evidence/codegen/specs/menu-tu.json --out build/tu/menu
 python tools/codegen_fingerprints.py
-python tools/codegen_regressions.py
-python tools/cfg_solver.py
-python tools/blocker_ledger.py
-python tools/cards.py
 python tools/translation_units.py
 python tools/partial_link.py
 python tools/partial_resources.py
-python tools/codegen_report.py
 python -m unittest discover -s tests -v
 ```
 

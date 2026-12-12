@@ -1,38 +1,63 @@
-# Handoff — 2026-09-30
+# SimAnt Win16 handoff
 
-## Mission (see AGENTS.md top)
-SIMANTW.EXE is no longer being reconstructed to completion.
-- The DOS reconstruction `D:\Prog\simant_recon` is the authority for the future SDL3 port. It is read-only for this project; another agent works on it.
-- This repository only documents the Windows-specific host contract.
-- Main deliverable: `docs/portable-windows-reference.md`.
+## State on 2026-12-13
 
-## State at handoff
-- **Image:** HYBRID_EXACT, debt 241,874 bytes (was 244,102 at the start of the 2026-09-29 orchestration phase), 468 tests pass, 0 claim conflicts. Everything is committed and pushed.
-- **Game code:** 813 of 1,137 functions matched (109.8K of 311K bytes).
-- **Scope:** by the port classification, 284 of the 324 unmatched functions (81% of open bytes) are out of scope: shared with DOS, or obsolete.
-- **Classification:** `evidence/port/classification.json` (975 SHARED_WITH_DOS_IGNORE / 61 REQUIRED / 61 OPTIONAL / 40 OBSOLETE / 0 UNKNOWN).
-  - Every REQUIRED item has its port question and an answer source.
-  - `evidence/port/audit.json` holds per-function Windows API use and DOS pairing (`python tools/port_audit.py` regenerates it).
+The admitted whole build reproduces SIMANTW.EXE byte for byte. The file is
+516,096 bytes and its SHA-256 is
+`538fed3f0fd60a6528a5e5b20990361ac4d274c58266a81e71c24f751612589d`.
+All 1,137 game functions and 104 runtime members are accounted for. The
+phase is `WHOLE_EXECUTABLE_EXACT`, `whole_executable_build` is true, and
+file-byte debt is zero. [Progress](docs/progress.json) ·
+[Image ledger summary](docs/image.json) · [Whole-build admission](evidence/recovery/whole/build.json)
 
-## Original-code analysis (done)
-The Opus analysis of the original disassembly is folded into the spec as §0, with the evidence in `evidence/port/sections/ANSWERS.md`.
-- It answers the MAINWNDPROC per-role dispatch, capture, win_Open/Close lifetime (WS_CHILD of rootWnd, create once / hide), auto-close, timer (MYTIMERFUNC, 17/170 ms, catch-up), paint and erase, and coordinates.
-- It records 14 corrections to the drafts.
-- No C reconstruction was needed.
+## Reproduce from a clean checkout
 
-## Next steps (priority)
-1. Decode the window records from `win_LoadAllWindows` into tables for spec §B/§F: auto-close and modal flags, unassigned logical IDs, default geometry, kind-6 menus. Estimated about one day. Check first whether the DOS reconstruction already decodes them (read-only).
-2. Start the SDL3 host prototype against the DOS reconstruction (outside this repository), implementing the §E API.
-3. Byte matching: essentially none. Only when a host-contract question cannot be answered from the disassembly; the original-code analysis needed none.
+Use Windows and Python 3.11 or later. The diagnostic and test tools also
+use Capstone, Unicorn and pycparser. Supply the original files in
+`assets/` with the names and hashes in the [fixture lock](layout/fixtures.json).
+The whole-build comparison uses SIMANTW.EXE and SIMANTW.SYM. Supply a local
+`toolchain/` tree matching the [toolchain lock](layout/toolchain.json).
+The setup command verifies an existing tree. Its `--from DIRECTORY` option
+installs an already acquired matching tree.
 
-## Tooling that stays useful
-- `tools/context.py` (disassembly with resolved imports), `tools/port_audit.py`, `tools/xver.py` (DOS pairs, read-only), `tools/triage.py`.
-- `tools/c2_emu.py` / `alloc_trace.py` / `alloc_search.py`: exact MSC 7.00 emulation and the allocator model.
-- The orchestration layer (`sweep`, `attempts`, `fleet_plan`) for any focused reconstruction.
-- Research facts: `docs/msc7-codegen.md` (MSC7-A5..A14, E27, M1..M7), `docs/msc7-allocator.md`, `docs/orchestration.md`.
+Run these commands from the repository root.
 
-## Worker conventions
-- Luna workers (cx, gpt-6-luna) do mapping, inventory and documentation.
-- Opus agents do boundary decisions and synthesis.
-- No generic MSC7 tail grinding.
-- The worker section drafts are preserved in `evidence/port/sections/`.
+```powershell
+python tools/setup_toolchain.py
+python tools/build.py objects
+python tools/whole_link.py
+Get-FileHash -Algorithm SHA256 build/whole/SIMANTW.EXE
+```
+
+The object build creates `build/recovered/manifest.json`. The whole link
+compiles the source overrides, links the verified object set with LINK 5.30,
+binds resources with RC 3.10, and compares the new file with the locked
+original before writing `build/whole/SIMANTW.EXE`.
+
+## Open source provenance
+
+- **_SaveGame.** Its `EXACT_STEERED` drive-letter expression keeps a
+  branch reference alive until C3's last register walk. Local cleanup erases
+  the extra comparisons and branches. The original C spelling remains
+  unknown. [M87 source](src/whole/M87.c) · [C3 findings](docs/msc7-codegen.md#4-control-flow)
+- **Source-line layout.** Fourteen objects retain deliberate line or label
+  choices to reproduce /Zi LEDATA cuts and the resulting NE chain order.
+  The choices preserve runtime code. The original source layout remains
+  undetermined. [Source manifest](layout/whole-sources.json)
+- **BSS reservations.** Four ranges total 36 bytes of uninitialized storage.
+  Incompatible source owners produced the same bound executable.
+  [Allocation evidence](docs/build-topology.md#static-storage-and-communal-contributors)
+- **Communal variables.** The reproduced allocation is fixed by the recipe.
+  The historical division of declarations among translation units and
+  headers remains open. [Communal contributor evidence](docs/build-topology.md#static-storage-and-communal-contributors)
+
+## Knowledge and recipes
+
+- Build steps and proof boundaries are in the [factory guide](docs/factory.md).
+- Object slots, segments, libraries and source exceptions are in the
+  [build topology](docs/build-topology.md). The [link manifest](layout/whole-link.json)
+  and [source manifest](layout/whole-sources.json) are the executable recipes.
+- Compiler and linker observations are in the [code-generation register](docs/msc7-codegen.md)
+  and [toolchain fingerprint](docs/toolchain-fingerprint.md).
+- The [portable Windows reference](docs/portable-windows-reference.md) records
+  the Windows host contract for a future SDL3 port.

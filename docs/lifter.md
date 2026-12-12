@@ -1,5 +1,8 @@
 # MSC 7 Win16 symbolic lifter
 
+> **Historical.** DOS-first whole-unit recovery superseded fragment lifting as a recovery path on 2026-12-12.
+> See the [current workflow](factory.md).
+
 `python tools/lift.py SYMBOL --out DIR` writes a readable C hypothesis from
 the inspection packet. `--open` visits open GAME functions, `--controls`
 selects admitted C functions, `--limit N` bounds either set, and `--refine`

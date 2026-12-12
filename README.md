@@ -1,37 +1,98 @@
-# Win16 SimAnt (SIMANTW.EXE) reference reconstruction
+# Win16 SimAnt (SIMANTW.EXE) matching reconstruction
 
-Mission (since 2026-09-30):
-- This repository is the **Windows-specific reference** for a future portable SDL3 multi-window port of SimAnt.
-- The DOS reconstruction (github missingno7/simant_recon) is the behavioural and visual authority for all shared game code.
-- This project documents only how Maxis hosted its shared SimAnt window/object model on native Windows 3.1: windows, messages, painting, z-order, focus/capture, menus and shell, and the GDI boundary.
+This repository rebuilds the Windows 3.1 release of Maxis SimAnt, `SIMANTW.EXE`, from readable C and assembly with the original Microsoft toolchain. The rebuilt file is identical to the original: 516,096 bytes, SHA-256 `538fed3f0fd60a6528a5e5b20990361ac4d274c58266a81e71c24f751612589d`.
 
-Start here:
-- [HANDOFF.md](HANDOFF.md): current state and next steps.
-- [docs/portable-windows-reference.md](docs/portable-windows-reference.md): the host-contract specification for the SDL3 port.
-- [AGENTS.md](AGENTS.md): working rules, including the matching policy under the new mission.
+The original executable and the Microsoft tools are not in the repository. You supply them locally (see [Setup](#setup)).
 
-## What exists
+## State
 
-- **Exact reconstruction:** 813 of 1,137 game functions are rebuilt as readable C that authentic Microsoft C/C++ 7.00 compiles to the original bytes, fixups and placement. They are recorded in `src/recovery.json`, with sources in `src/recovered/`.
-  - `python tools/image.py` rebuilds SIMANTW.EXE from the admitted objects plus explicit raw debt; it stays `HYBRID_EXACT`.
-  - Totals are in `docs/progress.json` and `docs/image.json`.
-- **Port reference:**
-  - `evidence/port/` holds the per-function Windows API audit, the mission classification (975 functions shared with DOS / 61 required / 61 optional / 40 obsolete), the research sections, and the original-code answers.
-  - `python tools/port_audit.py` regenerates the audit.
-- **Compiler research:**
-  - `docs/msc7-codegen.md` is the MSC 7.00 code-generation fact register.
-  - `docs/msc7-allocator.md` describes the register allocator read out of C23216 under emulation; `tools/c2_emu.py` and `tools/alloc_trace.py` are its tools.
-  - `docs/orchestration.md` covers the recovery orchestration tools.
-- **Recovery workflow:** [docs/factory.md](docs/factory.md) (`context.py` → `search.py` → `promote.py`, `validate.py`). Under the new mission, use it only where exact code resolves a Windows-specific question.
+| | |
+|---|---|
+| Game functions rebuilt as C | 1,137 of 1,137 |
+| Runtime library members identified and rebuilt | 104 |
+| Bytes not produced from source | 0 |
+| Natural build (LINK + RC from admitted objects) equals the original | yes |
 
-## Setup and validation
+The current figures are generated into [docs/progress.json](docs/progress.json) and [docs/image.json](docs/image.json).
 
-Original assets and acquired tools stay local in the ignored `assets/` and `toolchain/`; `python tools/setup_toolchain.py` provisions the toolchain.
+## What "byte-exact" covers, and what it does not
+
+Two independent proofs are kept:
+
+- **Natural build.** `python tools/whole_link.py` compiles and assembles the sources, links them with LINK 5.30, binds resources with RC 3.10 and compares the whole file with the original. Any differing byte fails.
+- **Hybrid image.** `python tools/image.py` places every admitted object into the original layout and checks each byte, fixup and private contribution per object. It must report `HYBRID_EXACT`.
+
+The binary is proven. The historical source text is not, and these parts are reconstructions that reproduce the bytes without evidence for the original spelling:
+
+- **Steered sources.** Some functions contain a construct that has no runtime effect and exists to steer a compiler decision. Each is recorded as `EXACT_STEERED` with the construct and the decision it steers, in `evidence/recovery/provenance.json`. The heaviest case is `_SaveGame`, where nine no-effect comparisons keep one register copy alive.
+- **Source line layout.** With `/Zi` the compiler cuts object records by source line records, and the cuts decide the order of relocation chains in the executable. Fourteen units carry a line layout chosen to reproduce those cuts.
+- **Data ownership.** Four uninitialised data reservations (36 bytes, no file bytes) cannot be attributed to a unit, and most communal variables are grouped into contributor files that reproduce addresses rather than the original file layout.
+- **Toolchain.** The tools and flags below reproduce the file. That they are the ones Maxis used is supported by the result, not documented.
+
+## Toolchain that reproduces the file
+
+- **Microsoft C/C++ 7.00** for the game code, one command line for every unit: `/AL /G2 /Gs /Oegilwz /Ob2 /GA /Zi /NT<segment>`.
+- **Microsoft C 6.00A** for one module, the LZSS packer: `/AL /Gs /Oegs /Zi`.
+- **MASM** for the graphics and decompression modules, which are assembly in the original.
+- **LINK 5.30** and **RC 3.10** (Windows 3.1 SDK), with the response file, module definition file and resource script in `src/whole/` and `src/rc31/`.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/recovered/` | Admitted C and assembly sources, one file per proven unit |
+| `src/whole/` | Sources and link inputs of the natural build (`GAME.RSP`, `GAME.DEF`) |
+| `src/recovery.json` | The ledger of admitted units. Written by tools only |
+| `layout/` | Compiler profiles, the natural-build recipe (`whole-link.json`, `whole-sources.json`), ownership and review records |
+| `evidence/` | Proof receipts, unit evidence, attempt history and negative results |
+| `tools/`, `tests/` | The proof and build tools and their tests |
+| `docs/` | Method, compiler findings and reference documents |
+| `assets/`, `toolchain/`, `build/` | Local only, ignored: the original file, the acquired tools, generated output |
+
+## Setup
+
+1. Put the original `SIMANTW.EXE` in `assets/`.
+2. Provision the toolchain into `toolchain/`:
 
 ```powershell
-python tools/validate.py          # tests, recovery verification, whole-image check (HYBRID_EXACT)
-python tools/context.py SYMBOL    # original disassembly with resolved imports, calls and evidence
-python tools/port_audit.py        # Windows API use and DOS pairing per function
+python tools/setup_toolchain.py
 ```
 
-Generated output goes to the ignored `build/` directory and is recreated on demand.
+3. Check everything:
+
+```powershell
+python tools/validate.py
+```
+
+`validate.py` runs the tests, verifies every admitted unit, rebuilds the hybrid image and replays the natural build.
+
+To build the executable alone, build the admitted objects and then link:
+
+```powershell
+python tools/build.py objects
+```
+
+```powershell
+python tools/whole_link.py
+```
+
+The result is `build/whole/SIMANTW.EXE`, with the comparison in `build/whole/residuals.json`.
+
+## Reading the code
+
+- `python tools/context.py SYMBOL` shows a function's original disassembly with resolved imports, calls and evidence.
+- `python tools/xver.py show SYMBOL` shows the matching function in the DOS reconstruction, where one exists.
+
+## Documents
+
+- [AGENTS.md](AGENTS.md): working rules for people and agents changing this repository.
+- [HANDOFF.md](HANDOFF.md): current state and open items.
+- [docs/factory.md](docs/factory.md): the proof workflow and its gates.
+- [docs/msc7-codegen.md](docs/msc7-codegen.md): what was learned about MSC 7.00 code generation, as a fact register with reproducers.
+- [docs/build-topology.md](docs/build-topology.md): objects, segments and link order.
+- [docs/toolchain-fingerprint.md](docs/toolchain-fingerprint.md): how the toolchain was identified.
+- [docs/portable-windows-reference.md](docs/portable-windows-reference.md): how the game hosts its window and object model on Windows 3.1, written as a reference for a portable port.
+
+## Related
+
+The DOS release is reconstructed in a sibling project (github `missingno7/simant_recon`, Microsoft C 6.00A). Most shared game code was ported from its sources and then fitted to the Win16 bytes.

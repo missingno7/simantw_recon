@@ -1,27 +1,36 @@
 # Repository working instructions
 
-## Mission (changed 2026-12-12; replaces the 2026-09-30 "portable reference only" mission)
+## Mission (reached 2026-12-13)
 
-The goal is again a complete byte-exact `SIMANTW.EXE` rebuilt from readable C with the original toolchain. `docs/portable-windows-reference.md` stays as a finished side product; it no longer limits what is matched.
+`SIMANTW.EXE` is rebuilt byte for byte from readable C and assembly with the original toolchain. `python tools/whole_link.py` builds it with LINK 5.30 and RC 3.10 from admitted objects and the result equals the original (1,137 of 1,137 game functions, 104 runtime members, no raw debt). Read README.md first.
 
-How the remaining work is approached:
-- **DOS source first.** `D:\Prog\simant_recon` (github missingno7/simant_recon, MSC 6.00A) holds byte-exact original C, organised as whole translation units, for most shared game code (2026-12-12: 221 of the 324 open Win16 functions have exact DOS C with a CONFIRMED/HIGH pair). Start every paired function from the DOS module (`python tools/xver.py list --open` / `show SYMBOL`), with Win16 declarations, and change the body only where the Win16 bytes prove a difference. That repository is READ-ONLY for this project; another agent works on it. Older drafts under `evidence/recovery/drafts/` were written from disassembly, hand-inline helpers and carry steering temporaries: use them for Win16 declarations and bindings, not for source shape.
-- **Whole units, one command line.** The tested whole units reproduce the Win16 build's same-file inlining with one compiler command line. The compact build `/AL /G2 /Oxwz /Ob2 /GA /NT<segment>` and the explicit build `/AL /G2 /Gs /Oegilwz /Ob2 /GA /NT<segment>` agree on the six fixed units tested in `build/workers/i-flags/REPORT.md` (2026-12-12). The global command reproduces 20 of 22 unchanged fragment controls and both remaining controls with DOS-based bodies. The whole-unit controls establish the effect of `/Ob2` and `/Oz` together. Earlier `/Oz` fragment tests had a narrower scope. Keep the baseline/og/ogi profiles in `layout/compiler-profiles.json` for their existing fragment proofs. Draft and prove a unit as one source file in original function order under that command line; treat a unit that needs anything else as a finding to prove. It is a reproducing configuration, not a proven historical makefile.
-- **Unit workflow.** `python tools/unit_check.py UNIT.c --segment SEG ...` scores a whole-unit source (strict member verdict plus a per-public table; nothing is published). The supervisor lands a verified unit with `python tools/integrate.py UNIT.c --component COMPONENT ... [--publish]`, which records the evidence, assigns the profile, registers and tests the unit, checks that no previously proved byte is lost, publishes and validates, or changes nothing. Commit and push after each landed unit.
-- **Global causes before local ones.** The same residue in many functions means a flag, model, declaration, prototype or TU-context cause. Check those, and the fact register `docs/msc7-codegen.md`, before reshaping a body.
-- **Reasoning before search.** A hard tail is first read and explained (which decision differs, which source property drives it). `tools/permuter.py`, `alloc_search.py` and the parking and lane machinery are a last resort for a residue already reduced to one allocator choice that reasoning could not explain.
-- **Keep improving the workflow.** Learn from mistakes and record them (negative results, facts, a changed rule here). When the same problem or manual step shows up repeatedly, stop and ask whether a tool, a check or a change to the process would remove it, then build the smallest one that does. Drop steps that cost more than they prove.
-- **Windows-only code** (65 open functions without a DOS pair: window procedures, GDI, MCI, menus) is reconstructed from the binary as before.
+What must stay true:
+- **Both gates stay green.** `python tools/validate.py` passes, `python tools/image.py` reports `HYBRID_EXACT`, and the natural build has zero differing bytes. Any differing byte fails; there is no exception list.
+- **One command line.** All MSC 7.00 code compiles with `/AL /G2 /Gs /Oegilwz /Ob2 /GA /Zi /NT<segment>` (catalogue profile `unit-zi`). The LZSS packer is C under MSC 6.00A `/AL /Gs /Oegs /Zi` (`layout/pack6.json`). A unit that needs anything else is a finding to prove, not a setting to add. This is a reproducing configuration, not a proven historical makefile.
+- **`/Zi` makes source text matter.** Lexical scope of locals changes code, and source line structure changes where object records are cut, which changes relocation chain order in the executable. A source edit that keeps a unit's code identical can still break the natural build; check with `whole_link.py`.
+
+What remains is provenance, not bytes:
+- **Replace steering with natural source.** `_SaveGame` (nine no-effect comparisons), the fourteen source-line-layout steerings and the other `EXACT_STEERED` records in `evidence/recovery/provenance.json` reproduce bytes without evidence for the original spelling. A natural source that passes the same gates replaces the steered record.
+- **Data ownership.** Four uninitialised reservations (36 bytes) have no provable owner, and most communal variables live in contributor files that reproduce addresses only.
+- **Readability.** Names, types and comments can improve wherever the gates stay green.
+
+How work is approached:
+- **DOS source first.** `D:\Prog\simant_recon` (github missingno7/simant_recon, MSC 6.00A) holds byte-exact original C for most shared game code (`python tools/xver.py show SYMBOL`). It is the source-shape prior. That repository is READ-ONLY for this project; another agent works on it.
+- **Whole units.** A unit is one source file in original function order. `python tools/unit_check.py UNIT.c --segment SEG --profile unit-zi` scores it and publishes nothing. The supervisor lands it with `python tools/integrate.py UNIT.c --component COMPONENT ... [--publish]`, then replays `whole_link.py`. Commit and push after each landed change with green gates.
+- **Global causes before local ones.** The same residue in many functions means a flag, model, declaration, prototype or TU-context cause. `/Ob2`, `/Oz` and `/Zi` were each found that way. Check those and the fact register `docs/msc7-codegen.md` before reshaping a body.
+- **Measure against the real link early.** The hybrid image proves bytes, not object structure: position-forced or overlapping pieces pass it and are unlinkable.
+- **Reasoning before search.** A hard tail is first read and explained. When source variants are exhausted, trace the compiler passes under emulation (`tools/c2_emu.py`) to find where the decision is made; that located the `_SaveGame` cause after 13,000 source variants had not. `tools/permuter.py`, `alloc_search.py` and the parking and lane machinery are a last resort.
+- **Keep improving the workflow.** Record mistakes, negative results and facts. When the same problem or manual step repeats, build the smallest tool or check that removes it. Drop steps that cost more than they prove. Keep verbose diagnostics under ignored `build/`, not in tracked evidence.
 
 Models for delegated work (Codex workers through `cx`, see the codex-workers skill):
 - **GPT-6.3 Astra** (`gpt-6.3-astra`): hard tails and blockers, unit-level root causes, flag and context questions, anything one answer unlocks for many functions.
 - **GPT-6.2 Sol / GPT-6.1 Sol**: ordinary module ports, investigations, tooling work, reviews.
 - **GPT-6 Luna** (`gpt-6-luna`, `xhigh`): mechanical tasks with an exact recipe and one check (declaration translation, name mapping, inventories).
-- The supervising session is the only integrator: workers write in `build/workers/NAME/` and deliver drafts that pass `promote.py --verify-only`; they do not publish.
+- The supervising session is the only integrator: workers write in `build/workers/NAME/` and deliver sources that pass `unit_check.py` and tool changes as patch files; they do not publish.
 
 Give a worker one focused context packet per unit (target disassembly from `context.py`, the DOS module, admitted neighbours and their declarations, the unit's profile, known facts, what was already tried) rather than letting it rediscover them.
 
-The tooling below predates this mission and was built for per-function recovery; it still works and is still the way to prove anything exactly. The workflow is being simplified toward the newer projects (`simant_recon`, `ke4_recon`); until that lands, where this section and the text below disagree, this section wins.
+The text below describes the per-function recovery tooling used before whole units. It still works and its proof rules still apply; where it and the section above disagree, the section above wins.
 
 This project reconstructs readable Win16 SimAnt C through authentic Microsoft-era tools and independent relocation-aware proof. Read README.md and [docs/factory.md](docs/factory.md).
 
@@ -54,7 +63,7 @@ Workers own their hypotheses, scratch directory and batch sizes. Parking is evid
 
 Searches run concurrently. Canonical publication is serialized by `promote.py`'s lock and journal and needs no further permission after strict acceptance; after an interruption use `promote.py --recover`. A body-exact candidate that fails only on private selector/data placement is admitted through the unit-assembly lane (`tools/tu_assembly.py compose OBJECT --add SYMBOL=FILE.c`, then `promote.py --unit`), described in docs/factory.md and docs/build-topology.md.
 
-The operational baseline for new whole units is MSC C/C++ 7.00 `/AL /G2 /Gs /Oegilwz /Ob2 /GA /NT<original code group>` (catalogue profile `unit`). Existing fragment receipts retain their recorded profiles, including `baseline` (`/AL /G2 /Gs /Oelw /NT<original code group>`). A whole-unit exception requires evidence from that unit. Historical patch identity is not a generic recovery blocker.
+The baseline is the single command line above (catalogue profile `unit-zi`). The fragment profiles (`baseline`, `og`, `ogi`, `unit`) remain in the catalogue only as recorded controls. Historical patch identity is not a generic recovery blocker.
 
 Never patch candidate object bytes or treat copied machine-code blobs as recovered C. Exact proof includes the complete target extent, ordinary bytes, semantic fixups and all private contributions. A semantic match, CFG estimate, diagnostic rank or scaffold stub earns no recovery credit. NE relocation chains are loader metadata, not source constants or real branch targets. Do not invent names the packet already provides, and do not use asm, pragmas, includes or absolute-address casts to force bytes. The one exception is an original that itself used MSC 7.00 inline `_asm`: a hand-written idiom the compiler never generates (e.g. a dead `mov dx, 0`) inside a compiler-generated frame. Such a function is admitted only after the supervisor records it in `layout/inline-asm-review.json` with that signature instruction and evidence; `_emit`/data directives are never admissible. Workers propose these with `search.py --note`, they do not edit the review.
 

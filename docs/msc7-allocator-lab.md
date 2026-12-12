@@ -1,5 +1,8 @@
 # MSC 7.00 allocator lab
 
+> **Historical.** The whole-unit workflow superseded this fragment-era lab as a recovery path on 2026-12-12.
+> See the [current workflow](factory.md).
+
 `tools/alloc_lab.py` builds and measures a one-factor source grid for register and home allocation. It uses the worktree's pinned MSC 7.00 compiler service and the four catalogued toy profiles `baseline`, `og`, `oi`, and `ogi`.
 
 ## Run

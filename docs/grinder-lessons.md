@@ -1,5 +1,8 @@
 # Recovery lessons
 
+> **Historical.** DOS-first whole-unit recovery superseded this fragment workflow on 2026-12-12.
+> See the [current workflow](factory.md).
+
 > Compiler-behaviour facts (VERIFIED/SUPPORTED/FALSIFIED/OPEN, with reproducers) now live in [msc7-codegen.md](msc7-codegen.md); this file keeps workflow lessons. Probes: `tools/probe.py`.
 
 Read this before the first search of a new target. These are established hints from earlier work, not gates: they never stop an investigation or change the proof rules. Links into `evidence/recovery/workflow/jobs/` point to the pre-simplification job tree, available in git tag `checkpoint/pre-simplification-20260925`.
@@ -30,8 +33,8 @@ Two fresh admissions illustrate the distinction:
 
 | Target | Old draft | Successful declaration | Evidence |
 | --- | --- | --- | --- |
-| `_DrawForSale` | Invented `extern int near forSaleObject` | `static int near forSaleObject = -1;` represents the missing-object sentinel | [Source](../evidence/topology/supervisor-private-state/DrawForSale.c), [strict experiment](../evidence/recovery/workflow/jobs/DrawForSale-956dc12b43/attempt03/results.json), [fresh admission](../evidence/recovery/promotions/DrawForSale-956dc12b43.json) |
-| `_MSClipEnd` | Invented external palette/object handles | Two private `static int near` handles, with the named window and DC still external | [Source](../evidence/topology/supervisor-private-state/MSClipEnd.c), [strict experiment](../evidence/recovery/workflow/jobs/MSClipEnd-48c3851864/attempt02/results.json), [fresh admission](../evidence/recovery/promotions/MSClipEnd-48c3851864.json) |
+| `_DrawForSale` | Invented `extern int near forSaleObject` | `static int near forSaleObject = -1;` represents the missing-object sentinel | [Source](../evidence/topology/supervisor-private-state/DrawForSale.c), [fresh admission](../evidence/recovery/promotions/DrawForSale-956dc12b43.json) |
+| `_MSClipEnd` | Invented external palette/object handles | Two private `static int near` handles, with the named window and DC still external | [Source](../evidence/topology/supervisor-private-state/MSClipEnd.c), [fresh admission](../evidence/recovery/promotions/MSClipEnd-48c3851864.json) |
 
 Each succeeded in one new supervisor experiment. These examples establish useful hypotheses for future targets, not historical TU boundaries or permission to copy their declarations indiscriminately.
 
@@ -189,7 +192,7 @@ expression. It remains blocked later in its Dx8 conversion. An isolated
 plain far-pointer alias still emitted seven `_Dx8` offset fixups, whereas the
 target uses two selector loads and indexed ES reads. That negative applies to
 the tested alias under this component's baseline profile, not to all pointer
-representations. [Research note](../evidence/recovery/workflow/jobs/DoFastBitmap-e1a0ad76d1/isolated-research.md).
+representations.
 
 ### Mine an admitted sequence in neighboring members
 
@@ -234,7 +237,7 @@ edge-first operand schedule and passed fresh exact admission. This is local
 MSC7 evidence for this member and source context, not a universal rule for
 other functions. The pre-solution signature, output classes, promotion receipt,
 and replay candidates are recorded in
-[`MagnifyMenu mechanism evidence`](../evidence/recovery/workflow/jobs/MagnifyMenu-51f69a1a04/mechanism.json).
+See the preserved MagnifyMenu comparison in the recovery evidence.
 
 The closest blocked signatures are mirrored `_GetEnterDirB` and
 `_GetEnterDirR`: their attempt 02 candidates match all 60 opcodes and 12
