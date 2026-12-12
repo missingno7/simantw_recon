@@ -95,6 +95,8 @@ def _line_opcode(line):
 # extended, copied to another entry, or replaced by equivalent literals.
 # Only DOS versus Unix line endings may differ.
 _REVIEWED_CS_DATA = {
+    # Complete glyph member, saved words, widths and mask sequence.
+    '9a80a59ed5702eb0984d10237e7910c73d99964e9f401c7edd3950cd1f62e309',
     # Pixel helpers in DOS order, same symbolic notice and pair lookup.
     'b06158789d2cec393d4ea58afa17ae5d32ddfb55df785c1c29932332f62b7de3',
     # _DrawChar: high-bit masks for n=0..8, addressed by OFFSET + CS XLAT.

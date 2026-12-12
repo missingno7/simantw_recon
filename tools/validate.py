@@ -20,6 +20,13 @@ def main(*, locked=False):
     output = ROOT / 'build/validation'
     output.mkdir(parents=True, exist_ok=True)
     report = dict(checked=timestamp(), passed=False)
+    # A clean checkout has no cached bound EXE for the image tests.
+    # Run the same full replay once, before tests in that case.
+    import whole_build
+    cold=None
+    if whole_build.installed() and not (whole_build.OUT/'SIMANTW.EXE').is_file():
+        with nullcontext() if locked else publication_lock():
+            cold=whole_build.execute()
     command = [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests']
     tests = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=1200)
     log = (tests.stdout + tests.stderr).decode('utf-8', errors='replace')
@@ -54,6 +61,15 @@ def main(*, locked=False):
             raise FormatError(link_output or 'LINK admission is invalid')
         report['link'] = replay_link_admission(link_proof)
 
+    if whole_build.installed():
+        with nullcontext() if locked else publication_lock():
+            proof=cold or whole_build.execute()
+            if proof!=whole_build.installed():
+                raise FormatError('whole admission changed during validation')
+        report['natural']=dict(proof['natural'],open=proof['open'],whole_executable_build=False)
+        report['recovery']=whole_build.totals(report['recovery'],proof)
+        write_json(ROOT/'docs/progress.json',report['recovery'])
+
     from image import build as build_image
     whole = build_image()
     if whole['status'] != 'HYBRID_EXACT':
@@ -82,7 +98,7 @@ def main(*, locked=False):
     report['passed'] = True
     write_json(output / 'report.json', report)
     print(json.dumps(dict(passed=True, tests=report['tests']['count'], recovery=report['recovery'],
-                          resources=report.get('resources'), link=report.get('link'), image=report['image'],
+                          natural=report.get('natural'), resources=report.get('resources'), link=report.get('link'), image=report['image'],
                           cache_replay=report['cache_replay']['result']), indent=2))
 
 

@@ -216,7 +216,8 @@ def scaffold_ranges(manifest, recovery=None):
     return result
 
 
-def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold=False):
+def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold=False, legacy=False):
+    authoritative=not legacy and manifest is None and recovery is None and not correct_scaffold
     raw = fixture('SIMANTW.EXE'); image = ne.parse(raw); symbols = mapsym.parse(fixture('SIMANTW.SYM'))
     imports = import_symbols(ROOT / 'toolchain/sdk300/WLIB/LIBW.LIB')
     size = len(raw)
@@ -540,6 +541,34 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
     mismatches = [i for i in range(size) if hybrid[i] != raw[i]]
     for i in mismatches:
         problems.append('byte %06X differs (%s)' % (i, owners[owner[i]]['label']))
+    natural=None
+    if authoritative and not mismatches and not problems and not conflicts:
+        import whole_build
+        proof=whole_build.installed()
+        if proof:
+            # Preserve the independent member projection above. The second
+            # reconstruction takes every byte from the authentic bound file
+            # except the declared ordinary bytes in the open function.
+            candidate=(whole_build.OUT/'SIMANTW.EXE').read_bytes()
+            natural=proof['natural']
+            actual=dict(whole_build.link.compare(raw,candidate),
+                        **whole_build.link.residuals(raw,candidate))
+            whole_build.exact_except_save(actual)
+            if actual!=natural:
+                raise FormatError('whole file differs from admission')
+            residual={r['file_offset'] for r in actual['residuals']}
+            linked={kind:add_owner(kind,'whole LINK + RC') for kind in ('LINK','RESOURCES','WHOLE')}
+            hybrid=bytearray(candidate)
+            for i,idx in enumerate(owner):
+                info=owners[idx]
+                if i in residual:
+                    if (info['kind'],info['lane'],info['label'])!=('RAW','GAME_CODE','_SaveGame'):
+                        raise FormatError('whole difference overlaps an earlier claim')
+                    hybrid[i]=raw[i]
+                elif info['kind'] in ('NE_CHAIN','RAW'):
+                    owner[i]=linked.get(info['lane'],linked['WHOLE'])
+            if hybrid!=raw:
+                raise FormatError('whole hybrid rebuild failed')
     out = ROOT / 'build/image'
     if write:
         out.mkdir(parents=True, exist_ok=True)
@@ -568,6 +597,12 @@ def build(debt=False, manifest=None, write=True, recovery=None, correct_scaffold
                                        top=[dict(objects=list(k), bytes=v) for k, v in sorted(conflicts.items(), key=lambda kv: -kv[1])[:5]],
                                        note='bytes proved by two admitted objects; merge them into one unit (lane MERGE) before a real LINK'),
                   scope='HYBRID_EXACT means the image rebuilt from admitted objects plus explicit raw debt equals the oracle; raw debt is not recovery')
+    if natural:
+        report['owned']['WHOLE']=totals['WHOLE']
+        report['debt_total']-=totals['WHOLE']
+        report['natural']=dict(natural,whole_executable_build=False,open=['_SaveGame'])
+        if report['debt']!={'GAME_CODE':12} or report['debt_total']!=12:
+            raise FormatError('unexpected whole debt')
     if write:
         write_json(out / 'ledger.json', dict(report, lanes=LANES, intervals=intervals, merge=merge, all_problems=problems))
         summary = {k: report[k] for k in ('status', 'file_bytes', 'owned', 'debt', 'debt_total', 'claim_conflicts')}

@@ -95,6 +95,13 @@ def _compile_session(jobs, compiler='msc700', timeout=None):
     directory=Path(tempfile.mkdtemp(prefix='Q',dir=ROOT/'build'))
     shutil.copyfile(ROOT/'toolchain/CAPCL.COM',directory/'CAPCL.COM')
     stable=any('/Zi' in j['flags'] for j in jobs)
+    def input_name(job,stem):
+        if not stable:
+            return stem
+        name=job.get('dos_stem','INPUT')
+        if not __import__('re').fullmatch('[A-Z][A-Z0-9]{0,7}',name):
+            raise FormatError('invalid DOS source stem')
+        return name
     lines=['@echo off','set PATH=T:\\BIN;C:\\WINDOWS','set TMP=W:\\','set TEMP=W:\\','W:','echo ready > W:\\HOST.RDY']
     for i,job in enumerate(jobs):
         stem='J%04d'%i
@@ -104,8 +111,8 @@ def _compile_session(jobs, compiler='msc700', timeout=None):
         # TMP stays W:\ (length 3): the TMP path length shifts C2's heap phase (MSC7-M5/M6) and
         # W:\B0000 (length 8) broke two admitted /Oegilw units. Jobs run sequentially, so one TMP is safe.
         if stable or i%64==0:lines += ['cd W:\\'+jobdir.name]
-        shutil.copyfile(ROOT/job['source'],jobdir/(('INPUT' if stable else stem)+'.C'))
-        compile_command='W:\\CAPCL /c /Fo'+('OUTPUT' if stable else stem)+'.OBJ '+' '.join(flags)+' '+('INPUT' if stable else stem)+'.C > '+stem+'.LOG'
+        shutil.copyfile(ROOT/job['source'],jobdir/(input_name(job,stem)+'.C'))
+        compile_command='W:\\CAPCL /c /Fo'+('OUTPUT' if stable else stem)+'.OBJ '+' '.join(flags)+' '+input_name(job,stem)+'.C > '+stem+'.LOG'
         worker=['echo start > '+stem+'.BEG',compile_command,'if errorlevel 1 goto failed','echo finished > '+stem+'.END','goto end',':failed','echo FAILED > '+stem+'.ERR',':end']
         (jobdir/(stem+'.BAT')).write_text('\n'.join(worker)+'\n')
         lines.append('call W:\\'+jobdir.name+'\\'+stem+'.BAT')
@@ -132,7 +139,7 @@ def _compile_session(jobs, compiler='msc700', timeout=None):
         done=(jobdir/(stem+'.END')).exists()
         error=jobdir/(stem+'.ERR')
         failed=error.exists() and error.stat().st_size>0
-        receipt=dict(source=job['source'],source_identity=identity(jobdir/(('INPUT' if stable else stem)+'.C')),compiler=compiler,
+        receipt=dict(source=job['source'],source_identity=identity(jobdir/(input_name(job,stem)+'.C')),compiler=compiler,
                      flags=job['flags'],toolchain_lock_sha256=sha256((ROOT/'layout/toolchain.json').read_bytes()),
                      command=command,compile_command=(jobdir/(stem+'.BAT')).read_text().splitlines()[1],batch_index=i,
                      batch_directory=directory.relative_to(ROOT).as_posix(),configuration_identity=identity(directory/'RUN.CONF'),queue_identity=identity(directory/'GO.BAT'),exit_code=0 if done and not failed and obj.exists() else 1,

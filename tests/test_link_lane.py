@@ -112,7 +112,7 @@ class LinkLaneTests(unittest.TestCase):
         kinds = {row['kind'] for row in proof['regions']}
         self.assertNotIn('SEGMENT', kinds)
         self.assertNotIn('RELOCATION_TABLE', kinds)
-        report = image.build(write=False)
+        report = image.build(write=False, legacy=True)
         self.assertEqual(report['status'], 'HYBRID_EXACT')
         self.assertEqual(report['owned']['LINK'], 1195)
         chain_bytes = sum(2 * len(relocation['sites'])

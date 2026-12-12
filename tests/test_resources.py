@@ -232,7 +232,7 @@ class ResourceAdmissionMappingTests(unittest.TestCase):
         if not record:
             self.skipTest('resource admission has not been published yet')
         import image
-        report = image.build(debt=True, write=False)
+        report = image.build(debt=True, write=False, legacy=True)
         proof, issue = resources.load_admission(record)
         self.assertIsNotNone(proof, issue)
         self.assertEqual(report['status'], 'HYBRID_EXACT')

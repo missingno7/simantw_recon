@@ -113,7 +113,8 @@ def _cv_finish(module, ids, repairs, blocks):
                     raise FormatError('unsupported CodeView symbol ' + key)
         _cv_check(counts or (s['name']=='$$TYPES' and len(raw)==4
                           and not any(t['class']=='CODE' and t['length'] for t in module['segments'])
-                          and module['publics'] and all(p['type_index']<0x1000 for p in module['publics'])),
+                          and (module['publics'] or module['commons'])
+                          and all(p['type_index']<0x1000 for p in module['publics']+module['commons'])),
                   'missing records')
         summary['sections'].append(dict(name=s['name'], index=s['index'], bytes=len(raw),
                                         sha256=sha256(raw), records=counts))
@@ -139,7 +140,70 @@ def _cv_finish(module, ids, repairs, blocks):
         module['segments'][s['index']-1] = dict(s, length=0, data_hex='', initialized_ranges=[])
 
 
+# MSC 6 /Zi emits an older 16-bit stream. Only the reviewed Pack recipe
+# may use these record forms. Never infer an exemption from a section name.
+PACK6 = '0451b379787502b48fbcd20e6f9476d90fc33df3433325cd42411d029f5197c3'
+
+
+def _pack_update(section,buf,mask,start,payload,repairs):
+    end=start+len(payload)
+    _cv_check(len(payload)>0 and end<=len(buf),'bad Pack data extent')
+    if not any(mask[start:end]):
+        return
+    n=payload[0]+1
+    _cv_check(section['name']=='$$SYMBOLS' and 16<=n<=len(payload)
+              and payload[1]==1 and all(mask[start:start+n]) and not any(mask[start+n:end])
+              and buf[start:start+6]==payload[:6] and buf[start+12:start+n]==payload[12:n]
+              and start not in repairs,'invalid Pack procedure field update')
+    repairs[start]=dict(offset=start,prior=buf[start+6:start+12].hex(),final=payload[6:12].hex())
+
+
+def _pack_finish(m,ids,repairs):
+    _cv_check(ids=={5,6} and m['sha256']==PACK6 and m['modend_hex']=='00'
+              and not any(ids.intersection(g['segments']) for g in m['groups'])
+              and not any(p['segment'] in ids for p in m['publics']+m['backpatches']),
+              'invalid Pack debug ownership')
+    _cv_check(all(row['segment']==1 and not row['group'] and row['rows']
+                  and all(p<m['segments'][0]['length'] for _,p in row['rows'])
+                  for row in m.get('line_numbers',[])), 'Pack line base')
+    debug=[]
+    for f in m['fixups']:
+        _cv_check(all(f[k+'_method']!=0 or f[k+'_index'] not in ids for k in ('target','frame')),
+                  'dependency on Pack debug data')
+        if f['segment'] in ids:
+            debug.append(f)
+    sections=[]
+    procs=set()
+    for s in m['segments'][4:]:
+        data=bytes.fromhex(s['data_hex'])
+        _cv_check(s['initialized_ranges']==[[0,len(data)]], 'incomplete Pack debug section')
+        r=Reader(data)
+        count=0
+        while r.pos<len(data):
+            at=r.pos
+            if s['name']=='$$TYPES':
+                _cv_check(r.u8()==1 and r.take(r.u16()),'bad Pack type record')
+            else:
+                rec=r.take(r.u8())
+                _cv_check(rec and rec[0] in (1,2,4,5,13,17),'unknown Pack symbol')
+                if rec[0]==1:
+                    n,begin,end=Reader(rec,5).unpack('HHH')
+                    _cv_check(0<=begin<=end<=n and at in repairs and rec[14]+15==len(rec),
+                              'invalid Pack procedure')
+                    procs.add(at)
+            count+=1
+        sections.append(dict(name=s['name'],records=count,sha256=sha256(data)))
+    _cv_check(procs==repairs.keys() and len(procs)==12 and all(f['segment']==5 for f in debug),
+              'unmatched Pack update')
+    m.update(debug_sections=m['segments'][4:],debug_fixups=debug,
+             codeview=dict(format='MSC6',sections=sections,fixups=len(debug),repairs=list(repairs.values()),
+                           comments=m['comments'],lines=sum(len(x['rows']) for x in m.get('line_numbers',[]))))
+    m['fixups']=[f for f in m['fixups'] if f['segment'] not in ids]
+    m['segments']=m['segments'][:4]
+
+
 def parse(data):
+    pack=sha256(data)==PACK6
     cv=set(); repairs={}; blocks={}
     out={'sha256':sha256(data),'name':None,'records':[],'names':[],'segments':[],
          'groups':[],'externals':[],'publics':[],'fixups':[],'comments':[],'commons':[],'backpatches':[],'aliases':[]}
@@ -183,7 +247,7 @@ def parse(data):
                'length':size,'name':name(r.index()),'class':name(r.index()),'overlay':name(r.index()),
                'absolute_frame':frame,'absolute_offset':offset}
             if s['name'] in CV_NAMES or s['class'] in CV_NAMES.values() or (acbp&1 and size):
-                _cv_check(kind==0x99 and acbp==0x21 and size and not s['overlay']
+                _cv_check(((kind==0x99 and acbp==0x21) or (pack and kind==0x98 and acbp==0x20)) and size and not s['overlay']
                           and CV_NAMES.get(s['name'])==s['class'], 'unsupported USE32 or debug SEGDEF')
                 cv.add(s['index'])
             out['segments'].append(s); buffers[s['index']]=bytearray(size);initialized[s['index']]=bytearray(size)
@@ -220,8 +284,10 @@ def parse(data):
             section=lookup(out['segments'],seg,'segment')
             # MSC 7.00 sometimes patches a lexical block length with a
             # two-byte LEDATA16. Verify the exact field again after framing.
-            short = kind==0xa0 and section['name']=='$$SYMBOLS'
-            if short:
+            short = not pack and kind==0xa0 and section['name']=='$$SYMBOLS'
+            if pack and seg in cv:
+                _cv_check(kind==0xa0,'bad Pack LEDATA width')
+            elif short:
                 _cv_check(len(body)-r.pos==2 and offset>=12 and offset+2<=section['length']
                           and all(initialized[seg][offset:offset+2])
                           and not any(buffers[seg][offset:offset+2]) and offset not in blocks
@@ -235,7 +301,8 @@ def parse(data):
                 while r.pos<len(body):chunks.append(expand(r))
                 payload=b''.join(chunks)
             if offset+len(payload)>len(buffers[seg]): raise FormatError('OMF data exceeds segment')
-            if kind==0xa1:_cv_write(section,buffers[seg],initialized[seg],offset,payload,repairs)
+            if pack and seg in cv:_pack_update(section,buffers[seg],initialized[seg],offset,payload,repairs)
+            elif kind==0xa1:_cv_write(section,buffers[seg],initialized[seg],offset,payload,repairs)
             elif not short and any(initialized[seg][offset:offset+len(payload)]):raise FormatError('overlapping OMF data')
             buffers[seg][offset:offset+len(payload)]=payload
             initialized[seg][offset:offset+len(payload)]=b'\1'*len(payload)
@@ -302,7 +369,8 @@ def parse(data):
         f['target']=t
         fm,fi=f['frame_method'],f['frame_index']
         if fm in (0,1,2):lookup([out['segments'],out['groups'],out['externals']][fm],fi,'frame')
-    if cv:_cv_finish(out,cv,repairs,blocks)
+    if pack:_pack_finish(out,cv,repairs)
+    elif cv:_cv_finish(out,cv,repairs,blocks)
     return out
 
 def library_modules(data):

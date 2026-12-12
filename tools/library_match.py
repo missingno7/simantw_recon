@@ -490,12 +490,17 @@ def _sdk_vectors(m,raw,n,s,names,placements):
  require(placements.get(2)==(10,unique('__cflush',10)),'cflush data anchor')
  return {4:(10,start+8)}
 
-def compare_member(m,raw,n,s,imports,allow_data=False):
+def compare_member(m,raw,n,s,imports,allow_data=False,*,whole_slot=None):
  names=defaultdict(set)
  absolute={p['name']:p['offset'] for p in s['absolute_symbols']}
  for seg in s['segments']:
   for p in seg['symbols']:names[p['name']].add((seg['number'],p['offset']))
  placements={};anchors=defaultdict(list);issues=[];derived=[]
+ # Only the whole recipe may use the additional LINK map evidence. Never
+ # infer these addresses in a standalone object comparison.
+ if whole_slot is not None:
+  import whole_build
+  placements.update(whole_build.map_evidence(whole_slot,m,names))
  # Module-local symbols: a local external binds only to the unique local
  # public of the same name in this module; anything else stays unresolved.
  local_externals=[e['name'] for e in m['externals'] if e.get('local')]
@@ -659,6 +664,16 @@ def compare_member(m,raw,n,s,imports,allow_data=False):
    if (vector_layout and si==4 and ss['name']=='XI' and f['location_type']==3
        and f['frame_method']==0 and f['frame_index']==f['target_index']==1
        and f['target_method']==0 and target and target['segment']==4):
+    frame_ok=True
+   # Pinned R4 tables. The anchor must be public and the resolved
+   # address in DGROUP. Still require the ordinary offset AND an original
+   # selector site or pointer relocation with the correct target below.
+   if (whole_slot in ('M333.OBJ','M250.OBJ') and group and group['name']=='DGROUP'
+       and f['location_type']==3 and f['width']==4 and not f['self_relative']
+       and f['frame_method']==1 and f['target_method']==0 and f['target_index']==si
+       and si in group['segments'] and anchors.get(si) and ss['name']=='_DATA'
+       and sg==10 and target and target['kind']=='internal' and target['segment']==10
+       and 0<=target['offset']<n['segments'][9]['logical_size']):
     frame_ok=True
    if f['location_type']==3 and group and _syserr_pointer(m,n,anchors,placements,f,group,target,add):
     frame_ok=True

@@ -309,6 +309,17 @@ def validate(cat=None):
     """Fail closed on any inconsistency between catalog, recipes and evidence."""
     cat = cat or catalog()
     problems = []
+    if 'other_compilers' in cat:
+        pack=dict(compiler='msc600a', flags=['/AL','/Gs','/NT','SIMTWO_MODULE','/Oegs','/Zi'],
+                  source='src/whole/Pack.c', evidence='layout/pack6.json')
+        if cat['other_compilers']!={'pack6-zi':pack}:
+            raise FormatError('invalid MSC 6.00A profile')
+        control=read_json(ROOT/pack['evidence'])
+        lock=read_json(ROOT/'layout/toolchain.json')['files']
+        if (len(control['msc6'])!=11 or any(lock.get(k)!=v for k,v in control['msc6'].items())
+                or control['controls']!=dict(packstd=29,packzd=22,final=12)
+                or control['object']!=read_json(ROOT/'layout/whole-sources.json')['M243.OBJ']['sha256']):
+            raise FormatError('invalid Pack evidence')
     for name, profile in cat['profiles'].items():
         profile_flags(name, '_TEXT', cat)
         if not profile.get('flags') or any(not re.fullmatch(r'/[A-Za-z][A-Za-z0-9]*', f) for f in profile['flags']):

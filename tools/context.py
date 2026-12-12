@@ -87,7 +87,7 @@ def packet(symbol, brief=False, history=False):
     from reconstruction_rules import relevant_rules
     from topology_context import codegen_shape, direct_data_bindings, intrinsic_hint
     import compiler_profiles
-    all_cards = cards(); targets = recipes()
+    all_cards = cards(); targets = game_targets()
     card = next((c for c in all_cards if c['symbol'] == symbol), None)
     if card is None:
         raise FormatError('unknown function symbol; try context.py --list')
@@ -208,8 +208,17 @@ def data_packet(symbol, brief=False):
     return result
 
 
+def game_targets():
+    import whole_build
+    result=dict(recipes())
+    if whole_build.installed():
+        for name in whole_build.SAVE:
+            result[name]=dict(source='src/whole/M87.c')
+    return result
+
+
 def listing(which='all', segment=None):
-    targets = recipes(); ledger = drafts.load(); rows = []
+    targets = game_targets(); ledger = drafts.load(); rows = []
     for card in cards():
         if card['ownership'] != 'GAME' or (segment and card['segment_name'] != segment):
             continue

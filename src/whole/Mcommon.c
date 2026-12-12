@@ -1,0 +1,31 @@
+/* Link diagnostic. Provisional near commons, not admitted types.
+ * mouse_state has byte accesses and a six-byte upper bound. */
+struct MouseState { unsigned char state; unsigned char unknown[5]; };
+int near editWidth;
+unsigned near foodCursor;
+int near MeType;
+unsigned near ribbonBarWnd;
+int near editHeight;
+unsigned near rootWnd;
+unsigned near dropCursor, near mainRootWnd, near rockCursor, near magCursor, near updateRgn;
+char near mouseBug;
+int near MeLocX;
+unsigned near lifeTile;
+unsigned char near fontWidth;
+int near MeLocY, near MePlane, near YardMode;
+unsigned near digCursor;
+int near screenHeight, near MeScent, near _backColor;
+unsigned near sprayCursor, near clipWind;
+unsigned char near fontHeight;
+int near MeEgg;
+unsigned near antCursor;
+unsigned char near grndTile, near monoPat;
+int near MeColor;
+struct Win far * near win_handles[45];
+int near _foreColor, near MeDir;
+unsigned near clipDC;
+int near MeBase;
+struct MouseState near mouse_state;
+int near MapPlane, near OldMapPlane, near screenWidth;
+unsigned near hInst;
+unsigned char near displayType;
