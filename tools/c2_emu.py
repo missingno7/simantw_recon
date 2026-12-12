@@ -459,6 +459,8 @@ class CLFlags:
 
     def __init__(self, flags):
         self.opt = ''
+        self.inline_level = 1
+        explicit_inline = False
         self.ga = False
         self.nt = '_TEXT'
         for f in flags:
@@ -469,6 +471,11 @@ class CLFlags:
                 self.ga = True
             elif u.startswith('/NT'):
                 self.nt = f[3:]
+            elif u.startswith('/OB'):
+                if explicit_inline or f not in ('/Ob1', '/Ob2'):
+                    raise ValueError('unsupported or duplicate inline level: %s' % f)
+                self.inline_level = int(f[-1])
+                explicit_inline = True
             elif u.startswith('/O'):
                 self.opt = f[2:]
             else:
@@ -481,7 +488,7 @@ class CLFlags:
 
     def c1(self, stem='input', obj='OUTPUT.OBJ'):
         b = chr(92)
-        o = '-Ob 1 -Oc -Oe' + (' -Og' if self.g else '') + (' -Oi' if self.i else '') + ' -Ol -On -Oo -Ot -Ow'
+        o = f'-Ob {self.inline_level} -Oc -Oe' + (' -Og' if self.g else '') + (' -Oi' if self.i else '') + ' -Ol -On -Oo -Ot -Ow'
         ga = ' -GA' if self.ga else ''
         win = ' -D_WINDOWS' if self.ga else ''
         return ('-ef "T:%sBIN%sc1.err" -il "%s" -f "%s.c" -pc %s:/ -Q 24242 -A lfd %s -Ze -G2%s -Gs -W 1 '

@@ -1,20 +1,26 @@
 # Repository working instructions
 
-## Mission (changed 2026-09-30, overrides the goals below)
+## Mission (changed 2026-12-12; replaces the 2026-09-30 "portable reference only" mission)
 
-This project is no longer aiming for a complete byte-matching SIMANTW.EXE.
-- The DOS reconstruction `D:\Prog\simant_recon` (github missingno7/simant_recon) is the behavioural and visual authority for the future portable SDL3 multi-window port. It is READ-ONLY for agents of this project; another agent works on it.
-- This project recovers only the Windows-specific delta: how Maxis hosted the shared SimAnt window/object model (`win_*`) on native Windows. That covers HWND mapping and lifetimes, message-to-event translation, z-order and activation, invalidate/paint, geometry, focus/capture/cursor, the menus and application shell, the GDI boundary, and Windows-only services.
-- The deliverable is `docs/portable-windows-reference.md`.
-- `python tools/port_audit.py` classifies every function by its Windows API use and DOS pairing.
+The goal is again a complete byte-exact `SIMANTW.EXE` rebuilt from readable C with the original toolchain. `docs/portable-windows-reference.md` stays as a finished side product; it no longer limits what is matched.
 
-Byte matching is now a tool, not the goal. Reconstruct exactly only when one of these holds:
-- exact code is needed to disambiguate Windows-specific behaviour;
-- the function is genuinely Windows-only and important to the SDL3 architecture;
-- it exposes a structure/API contract that cannot be established otherwise;
-- it gives a native-window, event or state mapping.
+How the remaining work is approached:
+- **DOS source first.** `D:\Prog\simant_recon` (github missingno7/simant_recon, MSC 6.00A) holds byte-exact original C, organised as whole translation units, for most shared game code (2026-12-12: 221 of the 324 open Win16 functions have exact DOS C with a CONFIRMED/HIGH pair). Start every paired function from the DOS module (`python tools/xver.py list --open` / `show SYMBOL`), with Win16 declarations, and change the body only where the Win16 bytes prove a difference. That repository is READ-ONLY for this project; another agent works on it. Older drafts under `evidence/recovery/drafts/` were written from disassembly, hand-inline helpers and carry steering temporaries: use them for Win16 declarations and bindings, not for source shape.
+- **Whole units, not single functions.** The Win16 build inlined small helpers of the same file. Pilot (`evidence/experiments/ob2-pilot/`): the DOS `DoAttackAnt` with its helpers as ordinary functions in the same file and `/Ob2` added to the unit profile gave the right frame, 640/640 bytes and 225/228 opcodes on the first compile, the residue being LINK's far-call translation. One function so far: treat `/Ob2` as a unit-profile hypothesis to prove per unit, not as an established flag. Draft and prove a unit as one source file in original function order.
+- **Global causes before local ones.** The same residue in many functions means a flag, model, declaration, prototype or TU-context cause. Check those, and the fact register `docs/msc7-codegen.md`, before reshaping a body.
+- **Reasoning before search.** A hard tail is first read and explained (which decision differs, which source property drives it). `tools/permuter.py`, `alloc_search.py` and the parking and lane machinery are a last resort for a residue already reduced to one allocator choice that reasoning could not explain.
+- **Keep improving the workflow.** Learn from mistakes and record them (negative results, facts, a changed rule here). When the same problem or manual step shows up repeatedly, stop and ask whether a tool, a check or a change to the process would remove it, then build the smallest one that does. Drop steps that cost more than they prove.
+- **Windows-only code** (65 open functions without a DOS pair: window procedures, GDI, MCI, menus) is reconstructed from the binary as before.
 
-Do not grind MSC 7.00 tails (SI/DI, stack homes, declaration order, selector pools, private DATA, expression shape) on functions that the DOS version already has. Existing drafts, evidence, tools and admissions stay as they are. The machinery described below still works and is still the way to prove anything exactly.
+Models for delegated work (Codex workers through `cx`, see the codex-workers skill):
+- **GPT-6.3 Astra** (`gpt-6.3-astra`): hard tails and blockers, unit-level root causes, flag and context questions, anything one answer unlocks for many functions.
+- **GPT-6.2 Sol / GPT-6.1 Sol**: ordinary module ports, investigations, tooling work, reviews.
+- **GPT-6 Luna** (`gpt-6-luna`, `xhigh`): mechanical tasks with an exact recipe and one check (declaration translation, name mapping, inventories).
+- The supervising session is the only integrator: workers write in `build/workers/NAME/` and deliver drafts that pass `promote.py --verify-only`; they do not publish.
+
+Give a worker one focused context packet per unit (target disassembly from `context.py`, the DOS module, admitted neighbours and their declarations, the unit's profile, known facts, what was already tried) rather than letting it rediscover them.
+
+The tooling below predates this mission and was built for per-function recovery; it still works and is still the way to prove anything exactly. The workflow is being simplified toward the newer projects (`simant_recon`, `ke4_recon`); until that lands, where this section and the text below disagree, this section wins.
 
 This project reconstructs readable Win16 SimAnt C through authentic Microsoft-era tools and independent relocation-aware proof. Read README.md and [docs/factory.md](docs/factory.md).
 
@@ -34,7 +40,7 @@ Everyday work is four commands:
 
 The goal is the whole executable. `python tools/image.py` rebuilds SIMANTW.EXE from admitted objects plus explicit raw debt and must stay `HYBRID_EXACT`. `--debt` lists what is missing, by lane (game code, data, runtime code, merges, resources, link); see "Whole binary" in docs/factory.md. Data symbols use `context.py --data SYMBOL` / `--list --data --open` and `promote.py --data FILE.c`. Reviewed GAME_ASM routines are recovered as real assembly (`.asm` files through the same `search.py`/`promote.py`), never as byte dumps.
 
-MSC 7.00 behaviour is recorded in [docs/msc7-codegen.md](docs/msc7-codegen.md), a fact register with VERIFIED, SUPPORTED, FALSIFIED and OPEN rules plus reproducers; read it before testing a codegen hypothesis, and do not re-run FALSIFIED ones. Controlled compiler experiments go through `python tools/probe.py SPEC.json` (named source axes, the function's assigned profile enforced, and a per-variant report of bytes, frame, homes, registers and fixups); `--record ID` turns a run into reproducible evidence. Propose new rules or status changes in your REPORT.md; the supervisor changes the register. For a residue reduced to one register, home-order or load-shape choice, run `python tools/permuter.py DRAFT.c --function SYMBOL --time-limit N` (randomised semantics-preserving source mutations under the assigned profile, scored against the original; docs/permuter.md) instead of hand-writing more variants. Admit its exact winners with the provenance it reports (NATURAL or STEERED). Declarations (extern types, qualifiers, far/near, prototypes, struct shapes) are hypotheses too: `python tools/typedb.py check DRAFT.c` lists where a draft disagrees with the forms admitted, proven sources actually use (plus machine evidence for undeclared names), and `resync DRAFT.c -o OUT.c` rewrites only file-scope declarations (docs/typedb.md). A backlog-wide resync alone rarely finishes a function (0 of 173 became exact), so treat it as one axis to test, not an answer.
+MSC 7.00 behaviour is recorded in [docs/msc7-codegen.md](docs/msc7-codegen.md), a fact register with VERIFIED, SUPPORTED, FALSIFIED and OPEN rules plus reproducers; read it before testing a codegen hypothesis, and do not re-run FALSIFIED ones. Controlled compiler experiments go through `python tools/probe.py SPEC.json` (named source axes, the function's assigned profile enforced, and a per-variant report of bytes, frame, homes, registers and fixups); `--record ID` turns a run into reproducible evidence. Propose new rules or status changes in your REPORT.md; the supervisor changes the register. For a residue reduced to one register, home-order or load-shape choice, first explain the choice from the allocator facts; only when that fails run `python tools/permuter.py DRAFT.c --function SYMBOL --time-limit N` (randomised semantics-preserving source mutations under the assigned profile, scored against the original; docs/permuter.md) as a last resort. Admit its exact winners with the provenance it reports (NATURAL or STEERED). Declarations (extern types, qualifiers, far/near, prototypes, struct shapes) are hypotheses too: `python tools/typedb.py check DRAFT.c` lists where a draft disagrees with the forms admitted, proven sources actually use (plus machine evidence for undeclared names), and `resync DRAFT.c -o OUT.c` rewrites only file-scope declarations (docs/typedb.md). A backlog-wide resync alone rarely finishes a function (0 of 173 became exact), so treat it as one axis to test, not an answer.
 
 The supervisor layer is documented in [docs/orchestration.md](docs/orchestration.md):
 - `sweep.py` re-evaluates every preserved draft after a shared change, and exact candidates still go through the fresh `promote.py` gate;

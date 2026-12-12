@@ -10881,6 +10881,11 @@
         "text": "2026-09-29: current NATURAL frontier DoAttackAnt_permuter_best_natural.c is 220/228, 640 bytes; target/candidate first body mismatch is +0x38 XOR CX vs XOR DX and status/terrain-byte registers coalesce to DX. A profile=og probe seeding found=index before IsValidA is same-output as unseeded (76 bytes), showing MSC7 removes this dead store across the call. Replacing validity/terrain arms with short-circuit ternary loses the shared JNE/JMP layout and scores 215/231, 650 bytes. Scoping winner to the hostile block compiles to the same 220 object. No exact; run a fresh bounded permutation pass from current best after these source/lifetime trials.",
         "origin": "search.py --note",
         "recorded": "2026-09-29T11:57:09.578712+00:00"
+      },
+      {
+        "text": "2026-12-12 pilot: the exact DOS source of DoAttackAnt (simant_recon src/simulation/surface_ants.c, helpers IsItHole/RandTurn/StartFightA as ordinary near functions defined before it in the same file, Win16 declarations, 2-D MapA/LifeA) compiled with the SIMANT1 profile plus /Ob2 gives enter 0x14, 640/640 bytes, 225/228 opcodes, 0 stack/register differences; the only residue is the LINK far-call translation of YellowFight (nop; push cs; call near). /Ob2 was never tested before; previous frontier with hand-inlined helpers was 221/228 with 21 stack differences. Reproducer: build/workers/assess/plain.c + try.py (ignored scratch).",
+        "origin": "search.py --note",
+        "recorded": "2026-12-12T11:14:22.944506+00:00"
       }
     ],
     "frontier": {
@@ -32789,7 +32794,7 @@
       "origin": "build/search/IBMInitStuff/20260930T062956-44248/results.json",
       "recorded": "2026-09-30T06:29:57.696260+00:00"
     },
-    "frontier": {
+    "frontier_dropped": {
       "source": "evidence/recovery/drafts/IBMInitStuff/a71384fc7910.c",
       "sha256": "a71384fc7910d76c5c601dd5afbd7e0e025fb8b54d2d4f8ea370970fc76ca04a",
       "key": [
@@ -32834,7 +32839,35 @@
       ],
       "state": {
         "sweep": "20260929T122027"
-      }
+      },
+      "dropped": "2026-12-12T11:11:09.974418+00:00",
+      "reason": "incomplete draft (below 50% of the best draft opcodes)"
+    },
+    "frontier": {
+      "source": "evidence/recovery/drafts/IBMInitStuff/e3705ba767fd.c",
+      "sha256": "e3705ba767fd58519651e202c35fc4499a6c4897faf54c8ddf571f5bfd6b6073",
+      "key": [
+        false,
+        false,
+        0,
+        514
+      ],
+      "first_divergence_row": 0,
+      "first_divergence_class": "FRAME_SIZE",
+      "opcode_matches": 514,
+      "opcode_total": 581,
+      "candidate_bytes": 1549,
+      "target_bytes": 1507,
+      "flags": [
+        "/AL",
+        "/G2",
+        "/Gs",
+        "/Oeilw",
+        "/NTGR_MODULE"
+      ],
+      "origin": "build/sweep/20261212T110902.json",
+      "candidate": null,
+      "recorded": "2026-12-12T11:11:10.063079+00:00"
     }
   },
   "_InNestBounds": {

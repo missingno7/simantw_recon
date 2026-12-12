@@ -85,6 +85,16 @@
         "ogi",
         "oi-ga"
       ]
+    },
+    "og-ob2": {
+      "flags": [
+        "/Oeglw"
+      ],
+      "inline_level": 2,
+      "parents": [
+        "og"
+      ],
+      "description": "og with automatic inlining. Requires a strict whole-unit control against og."
     }
   },
   "evidence_rules": {
@@ -93,7 +103,8 @@
     "ogi": "Rules for og plus a target containing string-intrinsic fingerprints (rep stosb/movsb, repne scasb) that the baseline candidate can only produce through library calls.",
     "ga": "Original exported-function prologue evidence in the context that baseline cannot reproduce.",
     "refutation": "An admitted member whose object changes under a profile refutes that profile for its context.",
-    "oi": "Rules for baseline discrimination plus a target containing string-intrinsic fingerprints (rep stosb/movsb, repne scasb) that the baseline candidate can only produce through library calls."
+    "oi": "Rules for baseline discrimination plus a target containing string-intrinsic fingerprints (rep stosb/movsb, repne scasb) that the baseline candidate can only produce through library calls.",
+    "inline_level": "A strict whole-unit replacement must beat its parent, cover every context public and include matching real and emulated objects. Existing scaffold recipes stay pinned to their proven flags until superseded together. A failed scaffold retune still refutes that retune."
   },
   "invariance": {
     "evidence": "evidence/experiments/optimizer-profile/invariance2.json",
@@ -1361,17 +1372,19 @@
       "reviewed": "2026-09-21T22:03:21.831872+00:00"
     },
     {
-      "id": "asg-simant1-0000-og",
+      "id": "asg-simant1-0000-og-ob2",
       "context": "simant1:0000",
-      "profile": "og",
+      "profile": "og-ob2",
       "symbols": [],
-      "strength": "DIAGNOSTIC",
+      "strength": "STRICT",
       "evidence": [
-        "evidence/experiments/optimizer-profile/probes/DoFightA-55d1b9b984.json",
-        "evidence/experiments/optimizer-profile/probes/DoReturnFoodAnt-82971198db.json"
+        "evidence/experiments/ob2-pilot/simant1/RESULTS.json",
+        "evidence/experiments/ob2-pilot/simant1/REPORT.md",
+        "evidence/experiments/ob2-pilot/simant1/simant1.c"
       ],
-      "reason": "DoFightA (61/73 -> 70/73 opcodes) and DoReturnFoodAnt (133/142 -> 139/142) improve only under /Og; agentOBJ raw probes (build/grind/agentOBJ/probe/dfa1og, drf7og) reach 73/73 and 142/142 under /Oeglw with the same sources; every admitted member of the object (ClrModePop/TallyModePop unit, IsItHole, DoSmells, SimEggA, DoRepoLoit, DoRepoFly) is profile-invariant (build/grind/agentOBJ/probe/*_ogchk)",
-      "reviewed": "2026-09-22T10:03:34.069827+00:00"
+      "reason": "All 31 publics, _DATA and CONST match with /Ob2. Both og and explicit /Ob1 reject placement. Replace the three og scaffold objects as a group. Their old source is not invariant under /Ob2.",
+      "supersedes": "asg-simant1-0000-og",
+      "reviewed": "2026-12-12"
     },
     {
       "id": "asg-gr-1792-ogi",

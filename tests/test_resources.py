@@ -199,6 +199,34 @@ class ResourceAdmissionMappingTests(unittest.TestCase):
         with self.assertRaisesRegex(resources.FormatError, 'source identity changed'):
             resources.require_source_identity(changed)
 
+    def test_clean_resource_replay_reconstructs_empty_ne_and_both_outputs(self):
+        from common import identity, relative, write_json
+        base = ROOT / 'build/resources'
+        base.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=base) as temp, \
+                patch.object(resources, 'RESOURCE_ADMISSION_ROOT', Path(temp)):
+            proof = resources.compile_payload_admission(work_root=temp)
+            path = Path(temp) / 'proof.json'
+            write_json(path, proof)
+            record = dict(id=proof['id'], promotion_evidence=relative(path),
+                          proof_identity=identity(path), source_identity=proof['source'],
+                          rc_toolchain_identity=proof['rc_toolchain'])
+            fields = ('placement_output', 'rc_output', 'test_input')
+            for key in fields:
+                (ROOT / proof[key]['path']).unlink()
+            self.assertEqual(resources.load_admission(record, require_artifacts=False),
+                             (proof, None))
+            self.assertFalse((ROOT / proof['test_input']['path']).exists())
+            loaded, data = resources.load_admission(record)
+            self.assertEqual(loaded, proof, data)
+            for key in fields:
+                self.assertEqual(identity(ROOT / proof[key]['path']), proof[key]['identity'])
+            test_input = ROOT / proof['test_input']['path']
+            test_input.write_bytes(b'changed')
+            (ROOT / proof['rc_output']['path']).unlink()
+            self.assertIsNone(resources.load_admission(record)[0])
+            self.assertEqual(test_input.read_bytes(), b'changed')
+
     def test_image_credits_payloads_and_keeps_table_debt(self):
         record = read_json(ROOT / 'src/recovery.json').get('resources')
         if not record:

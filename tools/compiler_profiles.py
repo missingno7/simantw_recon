@@ -29,7 +29,16 @@ def profile_flags(name, segment, cat=None):
     cat = cat or catalog()
     if name not in cat['profiles']:
         raise FormatError('unknown compiler profile ' + name)
-    return list(cat['common_flags']) + list(cat['profiles'][name]['flags']) + [cat['segment_flag'] + segment]
+    profile = cat['profiles'][name]
+    flags = list(cat['common_flags']) + list(profile['flags']) + [cat['segment_flag'] + segment]
+    if any(f.lower().startswith('/ob') for f in flags):
+        raise FormatError('use inline_level instead of a raw /Ob flag')
+    if 'inline_level' in profile:
+        level = profile['inline_level']
+        if type(level) is not int or level not in (1, 2):
+            raise FormatError('invalid inline level for ' + name)
+        flags.append('/Ob%d' % level)
+    return flags
 
 
 def identify_profile(flags, cat=None):
@@ -95,11 +104,35 @@ def flags_for(symbol, segment):
     return profile_flags(resolve(symbol)['name'], segment)
 
 
+def _check_inline_trial(cat, assignment):
+    """Inline assignments need a complete pilot, not an isolated body probe."""
+    profile = assignment['profile']
+    context = cat['contexts'].get(assignment.get('context'))
+    if not context or assignment.get('symbols') or assignment.get('strength') != 'STRICT':
+        raise FormatError('inline assignment requires a strict unit context')
+    flags = profile_flags(profile, context['segment'], cat)
+    parent, = cat['profiles'][profile]['parents']
+    trial, = [ROOT / p for p in assignment['evidence'] if p.endswith('.json')]
+    source, = [ROOT / p for p in assignment['evidence'] if p.endswith('.c')]
+    record = read_json(trial)
+    control = record['settings']['profile']
+    winner = record['settings'][flags[-1]]
+    if (record['source_sha256'] != sha256(source.read_bytes())
+            or control['flags'] != profile_flags(parent, context['segment'], cat)
+            or control['flags'] != flags[:-1] or winner['flags'] != flags
+            or control['result'] in GOOD or winner['result'] not in GOOD or winner['issues']
+            or any(t['dosbox_sha256'] != t['c2_emu_sha256'] for t in (control, winner))
+            or [f['symbol'] for f in record['functions']] != context['publics']
+            or not all(f['settings'][flags[-1]]['exact'] for f in record['functions'])):
+        raise FormatError('inline trial does not prove a strict whole-unit gain')
+
+
 def validate(cat=None):
     """Fail closed on any inconsistency between catalog, recipes and evidence."""
     cat = cat or catalog()
     problems = []
     for name, profile in cat['profiles'].items():
+        profile_flags(name, '_TEXT', cat)
         if not profile.get('flags') or any(not re.fullmatch(r'/[A-Za-z][A-Za-z0-9]*', f) for f in profile['flags']):
             problems.append('profile %s has invalid flags' % name)
     if cat['default_profile'] not in cat['profiles']:
@@ -140,6 +173,11 @@ def validate(cat=None):
         for symbol in scope:
             if symbol in recipes and recipes[symbol].get('profile', cat['default_profile']) != a['profile'] and symbol in changed and a['profile'] in cat['invariance']['discriminating'][symbol]:
                 problems.append('assignment %s covers admitted %s whose object changes under %s' % (a['id'], symbol, a['profile']))
+        if 'inline_level' in cat['profiles'].get(a['profile'], {}):
+            try:
+                _check_inline_trial(cat, a)
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                problems.append('invalid inline evidence for %s: %s' % (a['id'], exc))
         if a.get('strength') not in ('STRICT', 'DIAGNOSTIC'):
             problems.append('assignment %s lacks a reviewed strength' % a['id'])
     for symbol in recipes:

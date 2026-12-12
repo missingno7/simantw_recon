@@ -63,7 +63,7 @@ def references(symbol=None):
                          confidence=p.get('confidence'), mutual_best=p.get('mutual_best'), evidence=(p.get('evidence') or [])[:4],
                          dos_source=str(DOS_ROOT / claim['source']), dos_size=claim.get('size'), dos_flags=claim.get('flags'),
                          dos_provenance=claim.get('provenance')))
-    rows.sort(key=lambda r: (CONFIDENCE_ORDER.get(r['confidence'], 9), r['win16']))
+    rows.sort(key=lambda r: (CONFIDENCE_ORDER.get(r['confidence'], 9), r['win16'] or ''))
     return rows
 
 

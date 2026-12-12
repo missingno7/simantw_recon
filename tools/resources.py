@@ -897,7 +897,17 @@ def compile_payload_admission(test_exe=None, work_root=None, store=True):
     source = source_identity()
     tools = rc_toolchain_identity()
     script = RESOURCE_SOURCE / 'SIMANTW.RC'
-    executable = _repo_file(test_exe or DEFAULT_TEST_EXE, 'resource test executable')
+    base = Path(work_root) if work_root is not None else ROOT / 'build/resources/admission-runs'
+    base = _repo_path(base, 'build/resources/admission-runs')
+    base.mkdir(parents=True, exist_ok=True)
+    run_root = Path(tempfile.mkdtemp(prefix='fresh-', dir=base))
+    if test_exe is None:
+        # Use the same tracked, resource-free NE recipe as the LINK lane.
+        # Neither an earlier admission nor a partial game build is required.
+        import link_lane
+        shell = link_lane.compile_admission(work_root=run_root, store=False)
+        test_exe = shell['output']['path']
+    executable = _repo_file(test_exe, 'resource test executable')
     input_identity = identity(executable)
     oracle_raw = fixture(ORACLE)
     oracle = ne.parse(oracle_raw)
@@ -906,10 +916,6 @@ def compile_payload_admission(test_exe=None, work_root=None, store=True):
     if ne.parse(executable.read_bytes())['resources']:
         raise FormatError('resource test executable already contains resources')
 
-    base = Path(work_root) if work_root is not None else ROOT / 'build/resources/admission-runs'
-    base = _repo_path(base, 'build/resources/admission-runs')
-    base.mkdir(parents=True, exist_ok=True)
-    run_root = Path(tempfile.mkdtemp(prefix='fresh-', dir=base))
     run, compiled_path = _run_version(RESOURCE_RC_VERSION, RESOURCE_RC_TOOL_DIR, script, executable, run_root)
     if compiled_path is None or 'rc_output' not in run:
         detail = run.get('logs', {}).get('COMPILE.LOG', '') + run.get('logs', {}).get('BIND.LOG', '')
@@ -973,13 +979,13 @@ def replay_admission(proof):
         if identity(test_input) != proof['test_input'].get('identity'):
             raise FormatError('resource replay input identity changed since admission')
     else:
-        # The ignored build tree may have been cleaned. Reuse a freshly built
-        # structural input only when it has the exact identity in the proof.
-        test_input = _repo_file(DEFAULT_TEST_EXE, 'resource replay input')
-        if identity(test_input) != proof['test_input'].get('identity'):
-            raise FormatError('resource replay input is missing and the current empty NE input differs')
+        test_input = None
 
     replay = compile_payload_admission(test_input, store=False)
+    if replay['test_input']['identity'] != proof['test_input'].get('identity'):
+        raise FormatError('fresh RC replay input identity differs from admission')
+    if replay['id'] != proof.get('id'):
+        raise FormatError('fresh RC replay admission id differs')
     if replay['rc_output']['identity'] != proof.get('rc_output', {}).get('identity'):
         raise FormatError('fresh RC replay output identity differs from admission')
     if replay['placement_output']['identity'] != proof.get('placement_output', {}).get('identity'):
@@ -993,6 +999,12 @@ def replay_admission(proof):
     test_snapshot_path = _repo_artifact(proof['test_input']['path'], 'resource replay input')
     fresh_placement_path = _repo_file(replay['placement_output']['path'], 'fresh resource placement output')
     fresh_rc_output_path = _repo_file(replay['rc_output']['path'], 'fresh resource RC output')
+    expected_dir = RESOURCE_ADMISSION_ROOT / replay['id']
+    for path, name in ((placement_path, 'SIMANTW.EXE'), (rc_output_path, 'SIMANT.RES'),
+                       (test_snapshot_path, 'TEST-INPUT.EXE')):
+        if path != expected_dir / name:
+            raise FormatError('unexpected resource replay destination')
+    test_input = _repo_file(replay['test_input']['path'], 'fresh resource replay input')
     _copy_immutable(fresh_placement_path, placement_path)
     _copy_immutable(fresh_rc_output_path, rc_output_path)
     _copy_immutable(test_input, test_snapshot_path)
@@ -1023,6 +1035,9 @@ def load_admission(record, require_artifacts=True):
             ('rc_output', 'resource RC output'),
             ('test_input', 'resource replay input'),
         ]
+        if require_artifacts and any(not _repo_artifact(proof[field]['path'], label).exists()
+                                     for field, label in artifacts):
+            replay_admission(proof)
         placement = None
         for field, label in artifacts:
             path = _repo_artifact(proof.get(field, {}).get('path', ''), label)
@@ -1035,7 +1050,7 @@ def load_admission(record, require_artifacts=True):
             if field == 'placement_output':
                 placement = path.read_bytes()
         return proof, placement
-    except (FormatError, OSError, KeyError, TypeError) as exc:
+    except (FormatError, OSError, KeyError, TypeError, ValueError) as exc:
         return None, 'resource admission invalid: ' + str(exc)
 
 

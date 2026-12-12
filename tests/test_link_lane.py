@@ -1,6 +1,7 @@
 """Fail-closed tests for the exact-region LINK 5.30 admission."""
 import copy
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -11,7 +12,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import image
 import link_lane
 import ne
-from common import FormatError, fixture, read_json
+from common import FormatError, fixture, identity, read_json, relative, write_json
 
 
 class LinkLaneTests(unittest.TestCase):
@@ -48,6 +49,31 @@ class LinkLaneTests(unittest.TestCase):
         changed[link_lane.DEF_SOURCE]['sha256'] = '0' * 64
         with self.assertRaisesRegex(FormatError, 'source identity changed'):
             link_lane.require_source_identity(expected, current=changed)
+
+    def test_clean_link_replays_only_missing_artifact(self):
+        base = ROOT / 'build/link'
+        base.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=base) as temp, \
+                patch.object(link_lane, 'LINK_ADMISSION_ROOT', Path(temp)):
+            proof = link_lane.compile_admission(work_root=temp)
+            self.assertFalse(any(name.startswith('build/') for name in proof['sources']))
+            self.assertIn('src/link/SHELL.ASM', proof['sources'])
+            path = Path(temp) / 'proof.json'
+            write_json(path, proof)
+            record = dict(id=proof['id'], promotion_evidence=relative(path),
+                          proof_identity=identity(path), source_identity=proof['sources'],
+                          toolchain_identity=proof['toolchain'])
+            output = ROOT / proof['output']['path']
+            output.unlink()
+            self.assertEqual(link_lane.load_admission(record, require_artifacts=False),
+                             (proof, None))
+            self.assertFalse(output.exists())
+            loaded, data = link_lane.load_admission(record)
+            self.assertEqual(loaded, proof, data)
+            self.assertEqual(identity(output), proof['output']['identity'])
+            output.write_bytes(b'changed')
+            self.assertIsNone(link_lane.load_admission(record)[0])
+            self.assertEqual(output.read_bytes(), b'changed')
 
     def test_changed_toolchain_identity_is_rejected(self):
         expected = link_lane.toolchain_identity()

@@ -6,33 +6,26 @@ debt.
 """
 import json
 import os
-import re
 import shutil
 import subprocess
 import tempfile
-from collections import defaultdict
 from pathlib import Path
 
 from common import ROOT, FormatError, fixture, identity, read_json, sha256
 import assembler
 import compiler
 import ne
-import omf
 
 
 ORACLE = 'SIMANTW.EXE'
 DEF_SOURCE = 'src/link/SIMANTW.DEF'
-STUB_SOURCE = 'src/link/SEGSTUB.ASM'
+STRUCTURAL_SOURCES = ('src/link/SEGSTUB.ASM', 'src/link/SHELL.ASM')
+# MASM 5.00 emits a bad checksum on the shell's A2 COMENT record.
+ASSEMBLER = 'masm510'
 LINKER = 'toolchain/msc700/BIN/LINK.EXE'
 WINSTUB = 'toolchain/sdk300/WINSTUB/WINSTUB.EXE'
 WINSTUB_PIN = {'size': 610,
                'sha256': '7fb9c1c6a87ae28d4db1b7abb8b51a651221986cdb3de59cb3e153c3425e847a'}
-LIBRARIES = {
-    'CRT.LIB': 'toolchain/sdk300/CLIB/LLIBCW.LIB',
-    'FP.LIB': 'toolchain/sdk300/CLIB/LLIBFPW.LIB',
-    'HELPER.LIB': 'toolchain/sdk300/CLIB/LIBH.LIB',
-    'WIN.LIB': 'toolchain/sdk300/WLIB/LIBW.LIB',
-}
 CLAIMED_REGION_KINDS = (
     'DOS_HEADER_AND_STUB',
     'RESIDENT_NAMES',
@@ -41,9 +34,6 @@ CLAIMED_REGION_KINDS = (
     'MODULE_REFERENCES',
 )
 LINK_ADMISSION_ROOT = ROOT / 'build/link/admissions'
-STRUCTURAL_ROOT = ROOT / 'build/workers/w32-link/PARTLINK'
-STRUCTURAL_RECEIPT = 'build/workers/w32-link/PARTLINK/receipt.json'
-STRUCTURAL_RESPONSE = 'build/workers/w32-link/PARTLINK/PARTSTUB.RSP'
 SCOPE = 'LINK 5.30 complete regions only; no segment, NE header/table field, relocation, chain, resource, or padding credit'
 
 
@@ -62,8 +52,11 @@ def _repo_file(value, label):
 
 
 def _repo_artifact(value, label):
-    path = _repo_file(value, label)
+    # A clean checkout has no artifact yet. Validate its destination before
+    # allowing replay to create it.
+    path = (ROOT / value).resolve()
     try:
+        path.relative_to(ROOT.resolve())
         path.relative_to((ROOT / 'build/link').resolve())
     except ValueError as exc:
         raise FormatError(label + ' must be stored under build/link') from exc
@@ -75,51 +68,11 @@ def _json_digest(value):
 
 
 def source_identity():
-    """Tracked LINK recipes plus the preserved structural input receipt and sources."""
-    fixed = [DEF_SOURCE, STUB_SOURCE, STRUCTURAL_RECEIPT, STRUCTURAL_RESPONSE,
-             'layout/toolchain.json', 'tools/link_lane.py', 'tools/ne.py',
-             'tools/omf.py', 'tools/assembler.py', 'tools/compiler.py', 'tools/common.py']
-    files = {name: identity(_repo_file(name, 'LINK source')) for name in fixed}
-    receipt = read_json(ROOT / STRUCTURAL_RECEIPT)
-    objects = _structural_object_names(receipt)
-    object_rows = {}
-    for name in objects:
-        expected = receipt.get('inputs', {}).get(name)
-        if not expected:
-            raise FormatError('structural LINK receipt omits input identity: ' + name)
-        actual = identity(_repo_file((STRUCTURAL_ROOT / name).relative_to(ROOT), 'structural LINK object'))
-        if actual != expected:
-            raise FormatError('structural LINK object identity changed: ' + name)
-        object_rows[name] = actual
-    source_rows = {}
-    for row in receipt.get('stub_receipts', []):
-        name = Path(row['source']).name
-        source_path = STRUCTURAL_ROOT / name
-        actual = identity(_repo_file(source_path.relative_to(ROOT), 'structural LINK C source'))
-        if actual != row.get('source_identity'):
-            raise FormatError('structural LINK C source identity changed: ' + name)
-        source_rows[name] = actual
-    files['structural_sources'] = {'count': len(source_rows), 'sha256': _json_digest(source_rows)}
-    files['structural_objects'] = {'count': len(object_rows), 'sha256': _json_digest(object_rows)}
-    return files
-
-
-def _structural_object_names(receipt):
-    """Read the preserved worker order while accepting only receipt-backed objects."""
-    response = _repo_file(STRUCTURAL_RESPONSE, 'structural LINK response file')
-    names = []
-    for line in response.read_text(encoding='ascii').splitlines():
-        match = re.fullmatch(r'\s*([RS]\d{4}\.OBJ)[+,]?\s*', line, re.I)
-        if match:
-            name = match.group(1).upper()
-            if name in names:
-                raise FormatError('duplicate object in structural LINK response: ' + name)
-            names.append(name)
-    if not names or not any(name.startswith('R') for name in names) or sum(name.startswith('S') for name in names) != 10:
-        raise FormatError('structural LINK response has unexpected input set')
-    if any(name not in receipt.get('inputs', {}) for name in names):
-        raise FormatError('structural LINK response names an unreceipted object')
-    return names
+    """All construction inputs are tracked. The recovered object set may grow."""
+    fixed = [DEF_SOURCE, *STRUCTURAL_SOURCES, 'layout/toolchain.json',
+             'tools/link_lane.py', 'tools/ne.py', 'tools/omf.py',
+             'tools/assembler.py', 'tools/compiler.py', 'tools/common.py']
+    return {name: identity(_repo_file(name, 'LINK source')) for name in fixed}
 
 
 def require_source_identity(expected, current=None):
@@ -128,26 +81,15 @@ def require_source_identity(expected, current=None):
 
 
 def toolchain_identity():
-    """Current pinned tools and libraries used to regenerate the LINK input."""
+    """Verify the tool lock and bind the actual assembler, linker, runner and stub."""
     lock_path = ROOT / 'layout/toolchain.json'
     lock = read_json(lock_path)
-    selected = [lock['runner'], LINKER, 'toolchain/masm/masm500/MASM.EXE',
-                'toolchain/dosbox-x/bin/x64/Release/dosbox-x.exe', WINSTUB,
-                *LIBRARIES.values()]
-    # MSC 7.00 runs through the Win3.x host and its compiler directory. Keep all
-    # those pinned identities, plus the DOSBox-X runner, in the receipt.
-    selected.extend(path for path in lock['files']
-                    if path.startswith('toolchain/msc700/BIN/') or
-                    path.startswith('toolchain/win31/'))
-    selected = sorted(set(selected))
-    actual = {}
-    for name in selected:
-        path = _repo_file(name, 'LINK toolchain input')
-        ident = identity(path)
-        expected = lock['files'].get(name)
-        if expected is not None and ident != expected:
-            raise FormatError('LINK toolchain identity mismatch: ' + name)
-        actual[name] = ident
+    compiler.verify_lock(lock)
+    selected = [lock['runner'], LINKER, lock['assemblers'][ASSEMBLER]['executable']]
+    actual = {name: identity(_repo_file(name, 'LINK toolchain input')) for name in selected}
+    if any(actual[name] != lock['files'].get(name) for name in selected):
+        raise FormatError('unlocked LINK toolchain input')
+    actual[WINSTUB] = identity(_repo_file(WINSTUB, 'pinned WINSTUB'))
     if actual[WINSTUB] != WINSTUB_PIN:
         raise FormatError('pinned WINSTUB identity mismatch')
     return {'toolchain_lock': identity(lock_path), 'files': actual,
@@ -216,45 +158,38 @@ def validate_claims(proof, oracle_raw, candidate_raw):
 
 def _run_link(out):
     lock = read_json(ROOT / 'layout/toolchain.json')
-    worker_receipt = read_json(ROOT / STRUCTURAL_RECEIPT)
     def_path = ROOT / DEF_SOURCE
     shutil.copyfile(def_path, out / 'SIMANTW.DEF')
-    stub_obj, assembler_receipt = assembler.assemble_source(ROOT / STUB_SOURCE, 'masm500')
-    shutil.copyfile(stub_obj, out / 'SEGSTUB.OBJ')
-    structural = _structural_object_names(worker_receipt)
-    input_identities = {}
-    for name in structural:
-        source = _repo_file((STRUCTURAL_ROOT / name).relative_to(ROOT), 'structural LINK object')
-        expected = worker_receipt['inputs'].get(name)
-        if identity(source) != expected:
+    input_identities = {'SIMANTW.DEF': identity(out / 'SIMANTW.DEF')}
+    objects = []
+    assemblies = []
+    for source in STRUCTURAL_SOURCES:
+        obj, receipt = assembler.assemble_source(ROOT / source, ASSEMBLER)
+        assembler.validate_receipt(receipt)
+        name = Path(source).stem + '.OBJ'
+        shutil.copyfile(obj, out / name)
+        if identity(out / name) != receipt['object_identity']:
             raise FormatError('structural LINK object identity changed: ' + name)
-        shutil.copyfile(source, out / name)
-        input_identities[name] = identity(out / name)
-    objects = structural + ['SEGSTUB.OBJ']
-    input_identities['SEGSTUB.OBJ'] = identity(out / 'SEGSTUB.OBJ')
-    input_identities['SIMANTW.DEF'] = identity(out / 'SIMANTW.DEF')
-    input_identities['SEGSTUB.ASM'] = identity(ROOT / STUB_SOURCE)
-    for destination, source in LIBRARIES.items():
-        expected = worker_receipt['inputs'].get(destination)
-        pinned = _repo_file(source, 'pinned LINK library')
-        if identity(pinned) != expected:
-            raise FormatError('structural LINK library differs from its worker receipt: ' + source)
-        shutil.copyfile(pinned, out / destination)
-        input_identities[destination] = identity(out / destination)
+        objects.append(name)
+        input_identities[name] = receipt['object_identity']
+        # Retain reproducible evidence, never temporary paths or timings.
+        assemblies.append({key: receipt[key] for key in
+                           ('assembler', 'flags', 'source', 'source_identity', 'object_identity')})
     stub_source = _repo_file(WINSTUB, 'pinned WINSTUB')
     if identity(stub_source) != WINSTUB_PIN:
         raise FormatError('pinned WINSTUB identity mismatch')
     shutil.copyfile(stub_source, out / 'WINSTUB.EXE')
     input_identities['WINSTUB.EXE'] = identity(out / 'WINSTUB.EXE')
-    response = ('+\n'.join(objects) + ',\nSIMANTW.EXE,\nSIMANTW.MAP,\n' +
-                '+'.join(LIBRARIES) + ',\nSIMANTW.DEF /NOD /NOI /MAP /NOPACKCODE;\n')
+    response = ('+'.join(objects) + ',\nSIMANTW.EXE,\nSIMANTW.MAP,\n,\n'
+                'SIMANTW.DEF /NOD /NOI /MAP /NOPACKCODE;\n')
     (out / 'SIMANTW.RSP').write_text(response, encoding='ascii', newline='\n')
     input_identities['SIMANTW.RSP'] = identity(out / 'SIMANTW.RSP')
     runner = _repo_file(lock['runner'], 'LINK DOS runner')
     linker = _repo_file(LINKER, 'LINK 5.30')
     command = [str(runner), '-d', str(linker), '@SIMANTW.RSP']
     try:
-        result = subprocess.run(command, cwd=out, capture_output=True, timeout=300)
+        env = {k: v for k, v in os.environ.items() if k.upper() in ('SYSTEMROOT', 'WINDIR', 'COMSPEC')}
+        result = subprocess.run(command, cwd=out, env=env, capture_output=True, timeout=300)
     except subprocess.TimeoutExpired as exc:
         raise FormatError('fresh LINK 5.30 run timed out') from exc
     log = (result.stdout + result.stderr).decode('latin1', errors='replace')
@@ -263,18 +198,12 @@ def _run_link(out):
     if result.returncode != 0 or not output.is_file():
         raise FormatError('fresh LINK 5.30 run failed: ' + '\n'.join(log.splitlines()[-16:]))
     return output, {
-        'command': command,
+        'command': [lock['runner'], '-d', LINKER, '@SIMANTW.RSP'],
         'exit_code': result.returncode,
         'linker': identity(linker),
         'runner': identity(runner),
         'definition': identity(def_path),
-        'stub_source': identity(ROOT / STUB_SOURCE),
-        'stub_object': identity(out / 'SEGSTUB.OBJ'),
-        'assembler': assembler_receipt,
-        'worker_receipt': identity(ROOT / STRUCTURAL_RECEIPT),
-        'worker_response': identity(ROOT / STRUCTURAL_RESPONSE),
-        'structural_stub_receipts': worker_receipt.get('stub_receipts', []),
-        'structural_stub_count': len(worker_receipt.get('stubs', [])),
+        'assemblies': assemblies,
         'object_count': len(objects),
         'input_identities': input_identities,
         'link_log_tail': '\n'.join(log.splitlines()[-20:]),
@@ -318,9 +247,10 @@ def compile_admission(work_root=None, store=True):
     regions = prove_regions(oracle_raw, candidate_raw)
     if len(regions) != 5:
         raise FormatError('LINK admission did not prove exactly five complete regions')
+    require_source_identity(sources)
     output_ident = identity(candidate_path)
     token = _json_digest({'sources': sources, 'toolchain': tools, 'output': output_ident,
-                           'regions': regions})
+                           'inputs': run['input_identities'], 'regions': regions})
     admission_id = 'link-' + token[:16]
     artifact = LINK_ADMISSION_ROOT / admission_id / 'SIMANTW.EXE'
     if store:
@@ -346,6 +276,8 @@ def replay_admission(proof):
     require_source_identity(proof.get('sources'))
     require_toolchain_identity(proof.get('toolchain'))
     fresh = compile_admission(store=False)
+    if fresh['fresh_run']['input_identities'] != proof.get('fresh_run', {}).get('input_identities'):
+        raise FormatError('fresh LINK replay inputs differ')
     if fresh['id'] != proof.get('id'):
         raise FormatError('fresh LINK replay admission id differs')
     if fresh['output']['identity'] != proof.get('output', {}).get('identity'):
@@ -354,6 +286,8 @@ def replay_admission(proof):
         raise FormatError('fresh LINK replay region proof differs')
     replay_path = _repo_file(fresh['output']['path'], 'fresh LINK output')
     artifact = _repo_artifact(proof.get('output', {}).get('path', ''), 'LINK admission output')
+    if artifact != LINK_ADMISSION_ROOT / fresh['id'] / 'SIMANTW.EXE':
+        raise FormatError('unexpected LINK replay destination')
     _copy_immutable(replay_path, artifact)
     if identity(artifact) != proof['output']['identity']:
         raise FormatError('stored LINK replay artifact identity differs')
@@ -378,10 +312,9 @@ def load_admission(record, require_artifacts=True):
         require_toolchain_identity(proof.get('toolchain'))
         output_path = _repo_artifact(proof.get('output', {}).get('path', ''), 'LINK admission output')
         output = None
-        if not output_path.is_file():
-            if require_artifacts:
-                raise FormatError('LINK admission output is missing: ' + str(output_path))
-        else:
+        if require_artifacts and not output_path.exists():
+            replay_admission(proof)
+        if require_artifacts or output_path.exists():
             if identity(output_path) != proof.get('output', {}).get('identity'):
                 raise FormatError('LINK admission output identity changed since admission')
             output = output_path.read_bytes()
