@@ -2315,6 +2315,27 @@
         "antedit:DC1E",
         "antedit:E100"
       ]
+    },
+    "gr:0000-08F4": {
+      "publics": [
+        "_SetHelpCursor",
+        "_DetectDisplay",
+        "_InitGraphics",
+        "_IBMInitStuff",
+        "_ReadWord",
+        "_SkipWords",
+        "_ReadConfig"
+      ],
+      "segment": "GR_MODULE",
+      "source": "evidence/topology/build-topology.json",
+      "basis": "Strict whole-unit comparison",
+      "recorded": "2026-12-12T16:32:37.786620+00:00",
+      "components": [
+        "gr:0000",
+        "gr:0804",
+        "gr:0872",
+        "gr:08F4"
+      ]
     }
   },
   "assignments": [
@@ -2662,18 +2683,6 @@
       ],
       "reason": "The window-framework object keeps its /GA evidence (asg-simtwo-c32e-ga) and adds /Oi: _win_LoadAllWindows and _win_ObjFormatPrint carry REPNE SCASB / REP MOVSW intrinsic fingerprints and improve from 128/228 and 135/226 opcodes under ga to 158/228 and 178/226 under /Oi (oi minimal over baseline; og adds nothing). Supersedes asg-simtwo-c32e-ga; the admitted sources of simtwo:C806 and simtwo:C32E, including INDIRECTDLGPROC, compile to identical CODE under ga and oi-ga (supervisor invariance check 2026-09-26).",
       "reviewed": "2026-09-26T21:14:00.257135+00:00"
-    },
-    {
-      "id": "asg-gr-0000-oi",
-      "context": "gr:0000",
-      "profile": "oi",
-      "symbols": [],
-      "strength": "DIAGNOSTIC",
-      "evidence": [
-        "evidence/experiments/optimizer-profile/probes/SetHelpCursor.json"
-      ],
-      "reason": "The natural strlen and two strcat calls for _SetHelpCursor reproduce REPNE SCASB and REP MOVS under /Oi and improve opcode matches from 25/91 to 72/91, with oi and ogi tied. Admitted sources of the context compile identically under oi (supervisor check 2026-09-26).",
-      "reviewed": "2026-09-26T21:17:56.595917+00:00"
     },
     {
       "id": "asg-antedit-90dc-oi",
@@ -3632,6 +3641,27 @@
       },
       "reviewed": "2026-12-12T16:27:20.093507+00:00",
       "supersedes": "asg-simant-b324-ogi"
+    },
+    {
+      "id": "asg-gr-0000-08f4-unit",
+      "context": "gr:0000-08F4",
+      "profile": "unit",
+      "symbols": [],
+      "strength": "STRICT",
+      "evidence": [
+        "evidence/experiments/units/gr_0000-08F4/RESULTS.json",
+        "evidence/experiments/units/gr_0000-08F4/REPORT.md",
+        "evidence/experiments/units/gr_0000-08F4/source.c"
+      ],
+      "reason": "Reconstruct startup in original public order as one GR_MODULE unit at 0000-0B18 with the global MSC 7 profile. Bind the existing PACK helpFile array as extern instead of making a second uninitialized reservation.",
+      "previous_profiles": {
+        "gr:0000": "oi",
+        "gr:0804": "baseline",
+        "gr:0872": "baseline",
+        "gr:08F4": "baseline"
+      },
+      "reviewed": "2026-12-12T16:32:37.786620+00:00",
+      "supersedes": "asg-gr-0000-oi"
     }
   ],
   "refutations": [
